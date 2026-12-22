@@ -7,7 +7,7 @@ import { flattenPart, parseModel, bounds } from '../src/core/ldraw.ts';
 import { brickSpec, makeBrick } from '../src/core/brick.ts';
 import { openRatio, packPlates, preparePart, volume, BEDS } from '../src/core/print.ts';
 import { to3MF, toOBJ } from '../src/core/export.ts';
-import { decodePack, encodePack } from '../src/core/pack.ts';
+import { commonGeoms, decodePack, encodePack, resolvePack } from '../src/core/pack.ts';
 
 /** Chaque arête doit être partagée par exactement deux triangles de sens opposés. */
 function manifold(index: Uint32Array) {
@@ -91,13 +91,31 @@ test('exports 3MF et OBJ cohérents', () => {
 });
 
 test('données livrées : le pack du destroyer se relit et se prépare', () => {
-  const pack = decodePack(gunzipSync(fs.readFileSync(new URL('../public/data/models/10030-imperial-star-destroyer.bin', import.meta.url))));
+  const read = (f: string) => decodePack(gunzipSync(fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url))));
+  const common = commonGeoms(read('common.bin'));
+  const pack = resolvePack(read('models/10030-imperial-star-destroyer.bin'), common);
   assert.equal(pack.items.length / 3, 3037);
-  const again = decodePack(encodePack(pack));
+  const again = resolvePack(decodePack(encodePack(pack)), common);
+  assert.deepEqual(again.mats, pack.mats);
   assert.deepEqual(again.items, pack.items);
   const g = pack.geoms[5], h = again.geoms[5];
   assert.deepEqual(h.index, g.index);
   g.pos.forEach((v, i) => assert.ok(Math.abs(v - h.pos[i]) < 0.02));
   const r = preparePart(pack.parts[5].name, g, 0.1);
   assert.ok(r.grams > 0 && bounds(r.mesh.pos).min[2] === 0);
+});
+
+test('données livrées : chaque plan listé existe et toutes ses géométries se résolvent', () => {
+  const root = new URL('../public/data/', import.meta.url);
+  const read = (f: string) => decodePack(gunzipSync(fs.readFileSync(new URL(f, root))));
+  const models = JSON.parse(fs.readFileSync(new URL('models.json', root), 'utf8'));
+  const common = commonGeoms(read('common.bin'));
+  assert.equal(new Set(models.map((m: any) => m.slug)).size, models.length);
+  assert.equal(fs.readdirSync(new URL('models/', root)).length, models.length);
+  for (const m of models) {
+    const p = resolvePack(read(`models/${m.slug}.bin`), common);
+    assert.equal(p.items.length / 3, m.pieces, m.slug);
+    assert.ok(p.mats.every(Number.isFinite), m.slug);
+    assert.ok(fs.existsSync(new URL(`thumbs/${m.slug}.webp`, root)), `vignette ${m.slug}`);
+  }
 });

@@ -12,7 +12,7 @@ npm test
 
 ## Contenu
 
-- **Plans** : 208 modèles LDraw redistribuables (destroyer stellaire UCS 10030, Faucon Millenium 10179,
+- **Plans** : 1 422 modèles LDraw redistribuables (destroyer stellaire UCS 10030, Faucon Millenium 10179,
   mini Venator 30053…), étape par étape, vue éclatée, import de tout fichier `.mpd` ou `.ldr`.
 - **Kits** : 13 sets sans plan 3D libre (Venator 8039, 75367 et 75441, destroyer 75252…) : inventaire et planches, sans montage.
 - **Pièces** : 25 414 références, recherche par nom, numéro ou taille en tenons.
@@ -27,8 +27,8 @@ npm test
 | Briques, plaques, tuiles rectangulaires | régénérées par `src/core/brick.ts`, étanches | oui |
 | Autres pièces | maillage LDraw refermé par `src/core/solidify.ts` | non, compensation X-Y du slicer |
 
-`node scripts/audit.ts` mesure la proportion de pièces tranchables (99 % des 337 000 pièces livrées ;
-101 références sur 3 460 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
+`node scripts/audit.ts` mesure la proportion de pièces tranchables (98,5 % des 681 000 pièces livrées ;
+252 références sur 7 091 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
 pas un essai : imprimer la planche de calibrage avant une grande série.
 
 ## Régénérer les données
@@ -39,8 +39,10 @@ npm run build && npm run thumbs    # vignettes (Playwright)
 ```
 
 - `models/` : tes propres fichiers `.mpd`/`.ldr`, si leur licence est indiquée ;
-- `scripts/omr-sets.txt` : numéros à prendre dans le dépôt officiel, qui compte 1 500 sets ;
+- `scripts/omr-sets.txt` : les 1 500 sets du dépôt officiel ; 79, répartis en plusieurs fichiers, n'ont pas d'adresse directe et manquent ;
 - `scripts/kits.txt` : sets dont on ne livre que l'inventaire.
+
+Les pièces présentes dans au moins 15 plans sont stockées une seule fois, dans `public/data/common.bin`.
 
 ## Licences
 

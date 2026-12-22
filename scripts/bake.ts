@@ -1,5 +1,6 @@
 // Prépare les données statiques du site à partir de la bibliothèque LDraw.
 //   public/data/models/<slug>.bin  un pack par plan (géométries + étapes)
+//   public/data/common.bin          géométries utilisées par au moins COMMON plans
 //   public/data/parts.bin          index de toutes les pièces (référence, nom, dimensions)
 //   public/data/models.json, colors.json
 // Plans : models/ (les tiens), puis le dépôt officiel OMR, puis le miroir ; kits : scripts/kits.txt.
@@ -13,6 +14,7 @@ import { encodePack, type PartMeta } from '../src/core/pack.ts';
 import { COLORS, ROOT, VENDOR, openLibrary, table, titleOf } from './library.ts';
 import { readKits, type Kit } from './kits.ts';
 
+const COMMON = 15;
 const OUT = path.join(ROOT, 'public/data');
 const slugify = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f']/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -37,7 +39,7 @@ if (isMainThread) {
   const jobs: any[] = [];
   for (const d of dirs) {
     const found = fs.readdirSync(d).filter((f) => /\.(mpd|ldr)$/i.test(f)).map((f) => {
-      const m = /^(\d{3,7})(?:-(\d+))?/.exec(f);
+      const m = /^(\d{1,8})(?:-(\d+))?(?=\D)/.exec(f);
       const key = m ? `${m[1]}-${m[2] ?? 1}` : f;
       return { model: path.join(d, f), key, set: sets.get(key), size: fs.statSync(path.join(d, f)).size };
     }).filter((j) => !taken.has(j.key));
@@ -52,13 +54,19 @@ if (isMainThread) {
 
   const models: any[] = [];
   const parts: any[] = [];
+  const uses = new Map<string, number>();
   let next = 0;
+  // Premier passage : compter les plans qui utilisent chaque pièce.
+  const all = jobs.splice(0);
+  jobs.push(...all.filter((j) => j.model).map((j) => ({ scan: j.model })));
+  for (const j of all) if (j.kit) for (const r of new Set<string>(j.kit.lines.map((l: any) => l.ref))) uses.set(r, (uses.get(r) ?? 0) + 1);
   const run = () =>
     new Promise<void>((ok, ko) => {
       const w = new Worker(new URL(import.meta.url), { workerData: {} });
       const feed = () => (next < jobs.length ? w.postMessage(jobs[next++]) : (w.postMessage(null), ok()));
       w.on('message', (r) => {
         if (r?.model) models.push(r.model);
+        for (const x of r?.uses ?? []) uses.set(x, (uses.get(x) ?? 0) + 1);
         if (r?.parts) parts.push(...r.parts);
         if (r?.skip) console.log('ignoré :', r.skip);
         feed();
@@ -66,7 +74,12 @@ if (isMainThread) {
       w.on('error', ko);
       feed();
     });
-  await Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallelism(), 8)) }, run));
+  const pool = () => Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallelism(), 8)) }, run));
+  await pool();
+  const common = [...uses].filter(([, n]) => n >= COMMON).map(([r]) => r);
+  jobs.splice(0, jobs.length, { common }, ...all.map((j) => ({ ...j, common })));
+  next = 0;
+  await pool();
 
   models.sort((a, b) => b.pieces - a.pieces);
   // Pour le catalogue : le plus petit pack qui contient la géométrie de chaque pièce.
@@ -80,16 +93,34 @@ if (isMainThread) {
   for (const m of models) if (per.get(m.theme)! < 3) m.theme = 'Divers';
   parts.sort((a, b) => (a[0] < b[0] ? -1 : 1));
   for (const p of parts) p.push(where.get(p[0]) ?? -1);
-  fs.writeFileSync(path.join(OUT, 'models.json'), JSON.stringify(models, null, 1));
+  fs.writeFileSync(path.join(OUT, 'models.json'), '[\n' + models.map((m) => JSON.stringify(m)).join(',\n') + '\n]\n');
   fs.writeFileSync(path.join(OUT, 'parts.bin'), gzipSync(JSON.stringify(parts), { level: 9 }));
   fs.writeFileSync(path.join(OUT, 'colors.json'), JSON.stringify(parseColors(fs.readFileSync(COLORS, 'utf8'))));
-  console.log(`${models.length} plans, ${parts.length} pièces`);
+  console.log(`${common.length} pièces communes, ${models.length} plans, ${parts.length} pièces`);
 } else {
   void workerData;
   const lib = openLibrary();
+  let shared = new Set<string>();
+  // On ne republie que ce que la licence autorise explicitement (CC BY).
+  const free = (m: Model) => /Redistributable under|CC[ _-]?BY|CC0/i.test(m.license);
   parentPort!.on('message', (job) => {
     if (!job) process.exit(0);
-    parentPort!.postMessage(job.parts ? { parts: bakeParts(job.parts) } : job.kit ? bakeKit(job.kit) : bakeModel(job.model, job.set));
+    if (job.scan) {
+      const m = parseModel(fs.readFileSync(job.scan, 'utf8'), (n) => lib.files.has(n));
+      parentPort!.postMessage({ uses: free(m) ? [...new Set(m.items.map((i) => i.ref))].filter((r) => !m.inline.has(r + '.dat')) : [] });
+      return;
+    }
+    shared = new Set(job.common);
+    if (!job.model && !job.kit && !job.parts) {
+      const refs = [...shared].filter((r) => flattenPart(r + '.dat', lib.src).index.length);
+      fs.writeFileSync(path.join(OUT, 'common.bin'), gzipSync(encodePack({
+        title: '', author: '', theme: '', steps: [], parts: refs.map((ref) => ({ ref, canon: ref, name: '', size: [0, 0, 0] })),
+        geoms: refs.map((r) => flattenPart(r + '.dat', lib.src)), items: new Uint32Array(), mats: new Float32Array(),
+      }), { level: 9 }));
+      parentPort!.postMessage({});
+      return;
+    }
+    parentPort!.postMessage(job.parts ? { parts: bakeParts(job.parts) } : job.kit ? bakeKit(job.kit) : bakeModel(job.model, job.key, job.set));
   });
 
   function bakeParts(list: string[]) {
@@ -106,14 +137,13 @@ if (isMainThread) {
     return out;
   }
 
-  function bakeModel(file: string, set?: Record<string, string>) {
+  function bakeModel(file: string, key: string, set?: Record<string, string>) {
     const base = path.basename(file).replace(/\.(mpd|ldr)$/i, '');
     const text = fs.readFileSync(file, 'utf8');
     const m = parseModel(text, (n) => lib.files.has(n));
-    // On ne republie que ce que la licence autorise explicitement (CC BY).
-    if (!/Redistributable under|CC[ _-]?BY|CC0/i.test(m.license)) return { skip: `${base} (licence non précisée)` };
+    if (!free(m)) return { skip: `${base} (licence non précisée)` };
     const src = (n: string) => m.inline.get(n) ?? lib.src(n);
-    const num = /^(\d{3,7})/.exec(base)?.[1] ?? '';
+    const num = /^\d+-\d+$/.test(key) ? key.replace(/-1$/, '') : '';
     const title = set?.name || base.replace(/^\d+(-\d+)?\s*-?\s*/, '').replace(/[_-]+/g, ' ').trim() || m.title;
     return pack(m, src, { num, title, year: set ? +set.year : 0, theme: set?.theme || 'Divers', kit: false });
   }
@@ -173,13 +203,13 @@ if (isMainThread) {
       mats.set(x.m, i * 12);
     });
     const slug = slugify((num ? num + '-' : '') + title + (info.kit ? ' kit' : ''));
-    const bin = gzipSync(encodePack({ title, author: m.author, theme, steps: m.steps, parts, geoms: kept, items: it, mats }), { level: 9 });
+    const bin = gzipSync(encodePack({ title, author: m.author, theme, steps: m.steps, parts, geoms: kept.map((g, i) => (shared.has(parts[i].ref) && !m.inline.has(parts[i].ref + '.dat') ? null : g)), items: it, mats }), { level: 9 });
     fs.writeFileSync(path.join(OUT, 'models', slug + '.bin'), bin);
     return {
       model: {
         slug, num, title, theme, year: info.year, kit: info.kit || undefined, absent: info.absent?.length ? info.absent : undefined, author: m.author.replace(/\s*\[.*/, ''), pieces: items.length,
         refs: parts.map((p) => p.ref), kinds: parts.length, steps: m.steps.length, bytes: bin.length,
-        missing: m.items.length - items.length,
+        missing: m.items.length - items.length || undefined,
       },
     };
   }

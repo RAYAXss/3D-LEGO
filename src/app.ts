@@ -68,13 +68,15 @@ function makeStage(el: HTMLElement): Stage | null {
 
 // ================================================================ PLANS
 
-let filter = { q: '', theme: '', kind: '' };
+let filter = { q: '', theme: '', kind: '', sort: 'pieces' };
 let imported: PackModel | null = null;
 
 async function viewPlans() {
   const models = await loadModels();
   const star = models.find((m) => m.num === '10030') ?? models[0];
-  const themes = [...new Set(models.map((m) => m.theme))].sort((a, b) => models.filter((m) => m.theme === b).length - models.filter((m) => m.theme === a).length);
+  const count = models.reduce((c, m) => c.set(m.theme, (c.get(m.theme) ?? 0) + 1), new Map<string, number>());
+  const TOP = 11;
+  const themes = [...count].filter(([t]) => t !== 'Divers').sort((a, b) => b[1] - a[1]).map(([t]) => t).concat('Divers');
   app.innerHTML = `
   <section class="hero">
     <a href="#plan-${star.slug}"><img src="${thumbUrl(star.slug)}" alt="${esc(star.title)}" width="960" height="720"></a>
@@ -90,30 +92,51 @@ async function viewPlans() {
     <div class="bar">
       <input id="q" type="search" placeholder="Nom ou numéro de set" aria-label="Chercher un plan" value="${esc(filter.q)}">
       <select id="kind" aria-label="Type de plan"><option value="">Plans et kits</option><option value="plan">Avec montage animé</option><option value="kit">Kits de pièces, sans montage</option></select>
-      <div class="chips" role="group" aria-label="Thème">${['', ...themes].map((t) => `<button data-t="${esc(t)}" aria-pressed="${t === filter.theme}">${esc(t || 'Tous')}</button>`).join('')}</div>
+      <select id="sort" aria-label="Trier"><option value="pieces">Les plus grands</option><option value="small">Les plus petits</option><option value="new">Les plus récents</option><option value="old">Les plus anciens</option></select>
+      <select id="theme" aria-label="Autres thèmes"><option value="">Autres thèmes</option>${themes.slice(TOP).sort((a, b) => a.localeCompare(b)).map((t) => `<option>${esc(t)}</option>`).join('')}</select>
+      <div class="chips" role="group" aria-label="Thème">${['', ...themes.slice(0, TOP)].map((t) => `<button data-t="${esc(t)}" aria-pressed="${t === filter.theme}">${esc(t || 'Tous')}</button>`).join('')}</div>
     </div>
+    <p class="note" id="found"></p>
     <div class="grid" id="grid"></div>
+    <button class="btn ghost" id="more" hidden>Afficher la suite</button>
     <p class="credit">Modèles et pièces : auteurs LDraw.org, licence CC BY. Inventaires : Rebrickable. LEGO est une marque du groupe LEGO, qui ne parraine ni n’approuve ce site.</p>
   </section>`;
-  const grid = app.querySelector('#grid')!;
+  const grid = app.querySelector('#grid')!, more = app.querySelector<HTMLButtonElement>('#more')!, found = app.querySelector('#found')!;
+  const PAGE = 48;
+  let limit = PAGE;
+  const order: Record<string, (a: ModelInfo, b: ModelInfo) => number> = { pieces: (a, b) => b.pieces - a.pieces, small: (a, b) => a.pieces - b.pieces, new: (a, b) => b.year - a.year || b.pieces - a.pieces, old: (a, b) => (a.year || 9999) - (b.year || 9999) };
   const draw = () => {
     const q = norm(filter.q);
-    const list = models.filter((m) => (!filter.theme || m.theme === filter.theme) && (!filter.kind || (filter.kind === 'kit') === !!m.kit) && (!q || norm(`${m.num} ${m.title} ${m.theme} ${ALIASES[m.num] ?? ''}`).includes(q)));
+    const list = models.filter((m) => (!filter.theme || m.theme === filter.theme) && (!filter.kind || (filter.kind === 'kit') === !!m.kit) && (!q || norm(`${m.num} ${m.title} ${m.theme} ${ALIASES[m.num] ?? ''}`).includes(q))).sort(order[filter.sort]);
+    found.textContent = list.length ? plural(list.length, 'plan') : '';
+    more.hidden = list.length <= limit;
     grid.innerHTML = list.length
-      ? list.map((m) => `<a class="plan" href="#plan-${m.slug}"><img loading="lazy" src="${thumbUrl(m.slug)}" alt="" width="480" height="360"><h2>${esc(m.title)}</h2><p>${m.num}${m.year ? `, ${m.year}` : ''} &nbsp; ${plural(m.pieces, 'pièce')}${m.kit ? '<br>Kit, sans montage' : ''}</p></a>`).join('')
+      ? list.slice(0, limit).map((m) => `<a class="plan" href="#plan-${m.slug}"><img loading="lazy" src="${thumbUrl(m.slug)}" alt="" width="480" height="360"><h2>${esc(m.title)}</h2><p>${m.num}${m.year ? `, ${m.year}` : ''} &nbsp; ${plural(m.pieces, 'pièce')}${m.kit ? '<br>Kit, sans montage' : ''}</p></a>`).join('')
       : `<p class="empty">Aucun plan ne correspond à « ${esc(filter.q)} ». Tu peux importer un fichier LDraw (.mpd ou .ldr) avec le bouton plus haut.</p>`;
   };
+  const redraw = () => { limit = PAGE; draw(); };
   draw();
-  app.querySelector('#q')!.addEventListener('input', (e) => { filter.q = (e.target as HTMLInputElement).value; draw(); });
+  app.querySelector('#q')!.addEventListener('input', (e) => { filter.q = (e.target as HTMLInputElement).value; redraw(); });
+  more.addEventListener('click', () => { limit += PAGE * 2; draw(); });
   const kind = app.querySelector<HTMLSelectElement>('#kind')!;
   kind.value = filter.kind;
-  kind.addEventListener('change', () => { filter.kind = kind.value; draw(); });
+  kind.addEventListener('change', () => { filter.kind = kind.value; redraw(); });
+  const sort = app.querySelector<HTMLSelectElement>('#sort')!, other = app.querySelector<HTMLSelectElement>('#theme')!;
+  sort.value = filter.sort;
+  sort.addEventListener('change', () => { filter.sort = sort.value; redraw(); });
+  const setTheme = (t: string) => {
+    filter.theme = t;
+    other.value = t;
+    if (other.selectedIndex < 0) other.value = '';
+    app.querySelectorAll<HTMLElement>('.chips button').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.t === t)));
+    redraw();
+  };
+  other.addEventListener('change', () => setTheme(other.value));
+  if (filter.theme) setTheme(filter.theme);
   app.querySelector('.chips')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
-    filter.theme = b.dataset.t!;
-    app.querySelectorAll('.chips button').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
-    draw();
+    setTheme(b.dataset.t!);
   });
   const input = app.querySelector<HTMLInputElement>('#import')!;
   input.addEventListener('change', async () => {
@@ -280,6 +303,7 @@ async function viewPlan(id: string) {
   const bom = $('#bom');
   bom.innerHTML = `
     ${info?.kit ? `<p class="note first">Ce set n’a pas de plan 3D libre : voici son inventaire, rangé par couleur. ${info.absent ? `Pièces absentes de la bibliothèque : ${info.absent.map((a) => `${esc(a.ref)} (${a.qty}×)`).join(', ')}. ` : ''}Pour le montage, utilise la notice officielle.</p>` : ''}
+    ${info?.missing ? `<p class="note first">${plural(info.missing, 'pièce')} du fichier d’origine n’exist${info.missing > 1 ? 'ent' : 'e'} pas dans la bibliothèque et ne figure${info.missing > 1 ? 'nt' : ''} pas ici.</p>` : ''}
     <div class="picked" id="picked" hidden></div>
     <input type="search" id="bq" placeholder="Référence, nom ou couleur" aria-label="Chercher une pièce">
     <ul class="bom">${all.map((l, i) => {

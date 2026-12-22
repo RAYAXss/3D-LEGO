@@ -9,17 +9,42 @@ export interface PartMeta {
   /** Dimensions en LDU : largeur, hauteur, profondeur. */
   size: [number, number, number];
 }
-export interface PackModel {
+export interface PackFile {
   title: string;
   author: string;
   theme: string;
   steps: string[];
   parts: PartMeta[];
-  geoms: PartGeom[];
+  /** Absente (null) si la pièce est dans le fichier commun. */
+  geoms: (PartGeom | null)[];
   /** Par instance : indice de pièce, couleur, étape. */
   items: Uint32Array;
   /** Par instance : 12 flottants x y z a…i. */
   mats: Float32Array;
+}
+
+/** Pack complet : toutes les géométries sont résolues. */
+export interface PackModel extends PackFile {
+  geoms: PartGeom[];
+}
+
+/** Complète un pack avec les géométries du fichier commun. */
+export function resolvePack(p: PackFile, common: Map<string, PartGeom>): PackModel {
+  const geoms = p.geoms.map((g, i) => {
+    const r = g ?? common.get(p.parts[i].ref);
+    if (!r) throw new Error(`Géométrie manquante : ${p.parts[i].ref}`);
+    return r;
+  });
+  return { ...p, geoms };
+}
+export const commonGeoms = (p: PackFile) => new Map(p.parts.map((m, i) => [m.ref, p.geoms[i]!]));
+
+/** Range un tableau colonne par colonne : les valeurs semblables se suivent, gzip s'en sert. */
+function columns<T extends Uint32Array | Float32Array>(a: T, w: number, back = false): T {
+  const out = new (a.constructor as new (n: number) => T)(a.length);
+  const n = a.length / w;
+  for (let i = 0; i < n; i++) for (let k = 0; k < w; k++) if (back) out[i * w + k] = a[k * n + i]; else out[k * n + i] = a[i * w + k];
+  return out;
 }
 
 /** Delta (pas de 3) puis séparation octets forts/faibles : gzip compresse bien mieux. */
@@ -45,7 +70,7 @@ function expand(b: Uint8Array, stride: number): Uint16Array {
   return out;
 }
 
-export function encodePack(m: PackModel): Uint8Array {
+export function encodePack(m: PackFile): Uint8Array {
   const chunks: Uint8Array[] = [];
   let off = 0;
   const put = (a: ArrayBufferView) => {
@@ -59,6 +84,7 @@ export function encodePack(m: PackModel): Uint8Array {
     return at;
   };
   const geoms = m.geoms.map((g) => {
+    if (!g) return 0;
     let max = 0;
     for (const v of g.pos) max = Math.max(max, Math.abs(v));
     const scale = max / 32767 || 1;
@@ -73,7 +99,7 @@ export function encodePack(m: PackModel): Uint8Array {
   });
   const head = {
     title: m.title, author: m.author, theme: m.theme, steps: m.steps, parts: m.parts, geoms,
-    n: m.items.length / 3, items: put(m.items), mats: put(m.mats),
+    n: m.items.length / 3, items: put(columns(m.items, 3)), mats: put(columns(m.mats, 12)),
   };
   const json = new TextEncoder().encode(JSON.stringify(head));
   const jl = Math.ceil(json.length / 4) * 4;
@@ -88,12 +114,13 @@ export function encodePack(m: PackModel): Uint8Array {
   return out;
 }
 
-export function decodePack(buf: Uint8Array): PackModel {
+export function decodePack(buf: Uint8Array): PackFile {
   const b = buf.byteOffset % 4 ? buf.slice() : buf;
   const jl = new DataView(b.buffer, b.byteOffset).getUint32(0, true);
   const h = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + jl)));
   const base = b.byteOffset + 4 + jl;
-  const geoms: PartGeom[] = h.geoms.map((g: any) => {
+  const geoms: (PartGeom | null)[] = h.geoms.map((g: any) => {
+    if (!g) return null;
     const small = g.nv < 65536;
     const idx = (at: number, n: number) =>
       small ? Uint32Array.from(expand(new Uint8Array(b.buffer, base + at, n * 2), 1)) : new Uint32Array(b.buffer, base + at, n);
@@ -106,7 +133,7 @@ export function decodePack(buf: Uint8Array): PackModel {
   });
   return {
     title: h.title, author: h.author, theme: h.theme, steps: h.steps, parts: h.parts, geoms,
-    items: new Uint32Array(b.buffer, base + h.items, h.n * 3),
-    mats: new Float32Array(b.buffer, base + h.mats, h.n * 12),
+    items: columns(new Uint32Array(b.buffer, base + h.items, h.n * 3), 3, true),
+    mats: columns(new Float32Array(b.buffer, base + h.mats, h.n * 12), 12, true),
   };
 }

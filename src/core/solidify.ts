@@ -176,7 +176,9 @@ export function solidify(m: Mesh): SolidReport {
     }
     const N = n.map((v) => v / L);
     const dev = Math.max(...P.map((p) => Math.abs((p[0] - c[0]) * N[0] + (p[1] - c[1]) * N[1] + (p[2] - c[2]) * N[2])));
-    const loose = dev > 0.1;
+    // Un écart de volume infime ne mérite pas de test ; sinon la plus grande facette décide pour le bouchon.
+    const loose = dev > 0.1 && L * dev > 0.02;
+    const patch: number[][] = [];
     const u = Math.abs(N[0]) < 0.8 ? [1, 0, 0] : [0, 1, 0];
     const k = u[0] * N[0] + u[1] * N[1] + u[2] * N[2];
     let U = u.map((v, i) => v - k * N[i]);
@@ -188,9 +190,12 @@ export function solidify(m: Mesh): SolidReport {
       const ccw = (flat[b].x - flat[a].x) * (flat[d].y - flat[a].y) - (flat[b].y - flat[a].y) * (flat[d].x - flat[a].x) >= 0;
       const t = ccw ? [loop[a], loop[b], loop[d]] : [loop[a], loop[d], loop[b]];
       tris.push(t);
-      // Un bouchon noyé dans la matière ne change pas la forme de la pièce.
-      if (loose && !buried(t)) rough += (area(t) * dev) / 3;
+      patch.push(t);
     }
+    if (!loose || !patch.length) return;
+    const areas = patch.map(area);
+    // Un bouchon noyé dans la matière ne change pas la forme de la pièce.
+    if (!buried(patch[areas.indexOf(Math.max(...areas))])) rough += (areas.reduce((x, y) => x + y, 0) * dev) / 3;
   };
 
   splitT();

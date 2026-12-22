@@ -15,8 +15,18 @@ fi
 for f in sets themes inventories inventory_parts parts colors part_relationships; do
   get https://cdn.rebrickable.com/media/downloads/$f.csv.gz vendor/rebrickable/$f.csv.gz
 done
-# Modèles officiels : un à la fois, avec une pause, pour ménager le serveur.
-grep -v '^#' scripts/omr-sets.txt | while read -r n; do
-  [ -s "vendor/omr/$n.mpd" ] || [ -e "vendor/omr/$n.absent" ] || { get "$LD/omr/$n.mpd" "vendor/omr/$n.mpd" 2>/dev/null || touch "vendor/omr/$n.absent"; sleep 0.3; }
-done
+# Modèles officiels : trois à la fois, avec une pause, pour ménager le serveur.
+# Seul un vrai 404 est mémorisé comme absent ; toute autre erreur sera retentée au prochain lancement.
+omr() {
+  [ -s "vendor/omr/$1.mpd" ] || [ -e "vendor/omr/$1.absent" ] && return 0
+  code=$(curl -sSL --retry 2 -m 60 -o "vendor/omr/$1.part" -w '%{http_code}' "$2/omr/$1.mpd" || true)
+  case $code in
+    200) mv "vendor/omr/$1.part" "vendor/omr/$1.mpd" ;;
+    404) rm -f "vendor/omr/$1.part"; touch "vendor/omr/$1.absent" ;;
+    *) rm -f "vendor/omr/$1.part"; echo "à retenter : $1 ($code)" ;;
+  esac
+  sleep 0.3
+}
+export -f omr
+grep -v '^#' scripts/omr-sets.txt | xargs -P 3 -I{} bash -c 'omr "$1" "$2"' _ {} "$LD"
 echo "Sources prêtes : $(ls vendor/omr/*.mpd | wc -l) modèles OMR"
