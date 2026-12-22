@@ -117,6 +117,7 @@ export class Stage {
   private center = new THREE.Vector3();
   private radius = 100;
   private hull: number[] = [];
+  private view = new THREE.Vector3(-0.75, 0.62, -1);
   private explode = 0;
   private picked: { i: number; c: THREE.Color } | null = null;
   private dirty = true;
@@ -184,7 +185,8 @@ export class Stage {
     this.picked = null;
   }
 
-  show(pack: PackModel, colors: Colors) {
+  show(pack: PackModel, colors: Colors, flat = false) {
+    this.view = flat ? new THREE.Vector3(-0.22, 1, -0.62) : new THREE.Vector3(-0.75, 0.62, -1);
     this.clear();
     this.pack = pack;
     const n = pack.items.length / 3;
@@ -247,7 +249,7 @@ export class Stage {
   }
 
   /** Cadre au plus juste sur les pièces, pas sur la boîte englobante. */
-  frame(dir = new THREE.Vector3(-0.75, 0.62, -1)) {
+  frame(dir = this.view) {
     this.resize();
     const cam = this.camera;
     const target = new THREE.Vector3(this.center.x, -this.center.y, -this.center.z);

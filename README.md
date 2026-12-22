@@ -12,9 +12,10 @@ npm test
 
 ## Contenu
 
-- **Plans** : 86 modèles LDraw redistribuables (destroyer stellaire UCS 10030, Faucon Millenium 10179…),
-  étape par étape, vue éclatée, import de tout fichier `.mpd` ou `.ldr`.
-- **Pièces** : 15 402 références, recherche par nom, numéro ou taille en tenons.
+- **Plans** : 208 modèles LDraw redistribuables (destroyer stellaire UCS 10030, Faucon Millenium 10179,
+  mini Venator 30053…), étape par étape, vue éclatée, import de tout fichier `.mpd` ou `.ldr`.
+- **Kits** : 13 sets sans plan 3D libre (Venator 8039, 75367 et 75441, destroyer 75252…) : inventaire et planches, sans montage.
+- **Pièces** : 25 414 références, recherche par nom, numéro ou taille en tenons.
 - **Impression** : par modèle entier ou sous-ensemble, tri par couleur, plateaux A1 mini, A1/P1/X1 et H2D ;
   export 3MF, OBJ par pièce et nomenclature CSV.
 - **Calibrage** : six briques à jeu croissant pour régler l'emboîtement.
@@ -26,20 +27,24 @@ npm test
 | Briques, plaques, tuiles rectangulaires | régénérées par `src/core/brick.ts`, étanches | oui |
 | Autres pièces | maillage LDraw refermé par `src/core/solidify.ts` | non, compensation X-Y du slicer |
 
-`node scripts/audit.ts` mesure la proportion de pièces tranchables. Un contrôle géométrique ne remplace
+`node scripts/audit.ts` mesure la proportion de pièces tranchables (99 % des 337 000 pièces livrées ;
+101 références sur 3 460 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
 pas un essai : imprimer la planche de calibrage avant une grande série.
 
 ## Régénérer les données
 
 ```bash
-npm run data                       # télécharge la bibliothèque LDraw et recalcule public/data
+npm run data                       # télécharge les sources dans vendor/ et recalcule public/data
 npm run build && npm run thumbs    # vignettes (Playwright)
 ```
 
-Tout fichier `.mpd`/`.ldr` placé dans `models/` est ajouté aux plans, si sa licence est indiquée.
+- `models/` : tes propres fichiers `.mpd`/`.ldr`, si leur licence est indiquée ;
+- `scripts/omr-sets.txt` : numéros à prendre dans le dépôt officiel, qui compte 1 500 sets ;
+- `scripts/kits.txt` : sets dont on ne livre que l'inventaire.
 
 ## Licences
 
 Pièces et modèles : auteurs [LDraw.org](https://www.ldraw.org), CC BY (2.0 ou 4.0 selon les fichiers),
-via le miroir [gkjohnson/ldraw-parts-library](https://github.com/gkjohnson/ldraw-parts-library).
+depuis la [bibliothèque officielle](https://library.ldraw.org) et le miroir [gkjohnson/ldraw-parts-library](https://github.com/gkjohnson/ldraw-parts-library).
+Inventaires : [Rebrickable](https://rebrickable.com/downloads/).
 LEGO® est une marque du groupe LEGO, qui ne parraine ni n'approuve ce projet. Star Wars est une marque de Lucasfilm.

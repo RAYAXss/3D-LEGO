@@ -68,7 +68,7 @@ function makeStage(el: HTMLElement): Stage | null {
 
 // ================================================================ PLANS
 
-let filter = { q: '', theme: '' };
+let filter = { q: '', theme: '', kind: '' };
 let imported: PackModel | null = null;
 
 async function viewPlans() {
@@ -80,28 +80,34 @@ async function viewPlans() {
     <a href="#plan-${star.slug}"><img src="${thumbUrl(star.slug)}" alt="${esc(star.title)}" width="960" height="720"></a>
     <div>
       <h1>Des plans complets, brique par brique, jusqu’au plateau d’impression</h1>
-      <p>${nf.format(models.length)} modèles avec leurs références de pièces. Regarde le montage en 3D, puis récupère les planches pour ta Bambu Lab.</p>
+      <p>${nf.format(models.filter((m) => !m.kit).length)} modèles à monter en 3D et ${models.filter((m) => m.kit).length} kits de pièces, avec leurs références. Récupère ensuite les planches pour ta Bambu Lab.</p>
       <a class="btn" href="#plan-${star.slug}">Ouvrir le destroyer stellaire</a>
+      <a class="btn" href="#plan-75367-venator-class-republic-attack-cruiser-kit">Ouvrir le Venator</a>
       <label class="btn ghost">Importer un plan (.mpd, .ldr)<input id="import" type="file" accept=".mpd,.ldr" hidden></label>
     </div>
   </section>
   <section class="page">
     <div class="bar">
       <input id="q" type="search" placeholder="Nom ou numéro de set" aria-label="Chercher un plan" value="${esc(filter.q)}">
+      <select id="kind" aria-label="Type de plan"><option value="">Plans et kits</option><option value="plan">Avec montage animé</option><option value="kit">Kits de pièces, sans montage</option></select>
       <div class="chips" role="group" aria-label="Thème">${['', ...themes].map((t) => `<button data-t="${esc(t)}" aria-pressed="${t === filter.theme}">${esc(t || 'Tous')}</button>`).join('')}</div>
     </div>
     <div class="grid" id="grid"></div>
+    <p class="credit">Modèles et pièces : auteurs LDraw.org, licence CC BY. Inventaires : Rebrickable. LEGO est une marque du groupe LEGO, qui ne parraine ni n’approuve ce site.</p>
   </section>`;
   const grid = app.querySelector('#grid')!;
   const draw = () => {
     const q = norm(filter.q);
-    const list = models.filter((m) => (!filter.theme || m.theme === filter.theme) && (!q || norm(`${m.num} ${m.title} ${m.theme} ${ALIASES[m.num] ?? ''}`).includes(q)));
+    const list = models.filter((m) => (!filter.theme || m.theme === filter.theme) && (!filter.kind || (filter.kind === 'kit') === !!m.kit) && (!q || norm(`${m.num} ${m.title} ${m.theme} ${ALIASES[m.num] ?? ''}`).includes(q)));
     grid.innerHTML = list.length
-      ? list.map((m) => `<a class="plan" href="#plan-${m.slug}"><img loading="lazy" src="${thumbUrl(m.slug)}" alt="" width="480" height="360"><h2>${esc(m.title)}</h2><p>${m.num} &nbsp; ${plural(m.pieces, 'pièce')}</p></a>`).join('')
+      ? list.map((m) => `<a class="plan" href="#plan-${m.slug}"><img loading="lazy" src="${thumbUrl(m.slug)}" alt="" width="480" height="360"><h2>${esc(m.title)}</h2><p>${m.num}${m.year ? `, ${m.year}` : ''} &nbsp; ${plural(m.pieces, 'pièce')}${m.kit ? '<br>Kit, sans montage' : ''}</p></a>`).join('')
       : `<p class="empty">Aucun plan ne correspond à « ${esc(filter.q)} ». Tu peux importer un fichier LDraw (.mpd ou .ldr) avec le bouton plus haut.</p>`;
   };
   draw();
   app.querySelector('#q')!.addEventListener('input', (e) => { filter.q = (e.target as HTMLInputElement).value; draw(); });
+  const kind = app.querySelector<HTMLSelectElement>('#kind')!;
+  kind.value = filter.kind;
+  kind.addEventListener('change', () => { filter.kind = kind.value; draw(); });
   app.querySelector('.chips')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
     if (!b) return;
@@ -127,9 +133,11 @@ async function viewPlans() {
 }
 // Recherche en français sur des titres anglais.
 const ALIASES: Record<string, string> = {
-  '10030': 'destroyer stellaire imperial star destroyer', '10179': 'faucon millenium', '10143': 'etoile de la mort noire', '10212': 'navette imperiale',
-  '10019': 'corvette corellienne tantive', '75060': 'boba fett', '10129': 'chasseur des neiges', '75144': 'chasseur des neiges', '7181': 'chasseur tie',
-  '21019': 'tour eiffel', '10283': 'navette spatiale', '10214': 'pont de londres', '6080': 'chateau', '21318': 'cabane arbre',
+  '10030': 'destroyer stellaire', '6211': 'destroyer stellaire', '75055': 'destroyer stellaire', '75252': 'destroyer stellaire', '75394': 'destroyer stellaire', '75190': 'destroyer stellaire',
+  '8099': 'destroyer stellaire', '30056': 'destroyer stellaire', '30277': 'destroyer stellaire', '75033': 'destroyer stellaire', '4492': 'destroyer stellaire', '10221': 'executeur super destroyer stellaire',
+  '30053': 'venator croiseur republique', '8039': 'croiseur republique', '75367': 'croiseur republique', '75441': 'croiseur republique',
+  '10179': 'faucon millenium', '75192': 'faucon millenium', '4488': 'faucon millenium', '10143': 'etoile de la mort noire', '10212': 'navette imperiale', '10019': 'corvette corellienne tantive',
+  '7181': 'chasseur tie', '7150': 'chasseur tie', '21019': 'tour eiffel', '10283': 'navette spatiale', '10214': 'pont de londres', '6080': 'chateau', '21318': 'cabane arbre', '31203': 'carte du monde', '21323': 'piano',
 };
 
 // ================================================================ UN PLAN
@@ -183,7 +191,7 @@ async function viewPlan(id: string) {
         <button id="next" class="round small" aria-label="Étape suivante"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
         <input id="seek" type="range" min="0" max="${S}" step="1" value="${S}" aria-label="Étape du montage">
         <select id="speed" aria-label="Vitesse"><option value="0.7">Lent</option><option value="2" selected>Normal</option><option value="8">Rapide</option><option value="0">En 40 s</option></select>
-        <label class="exp">Éclaté<input id="explode" type="range" min="0" max="1.2" step="0.02" value="0"></label>
+        <label class="exp"${info?.kit ? ' hidden' : ''}>Éclaté<input id="explode" type="range" min="0" max="1.2" step="0.02" value="0"></label>
         <button id="frame" class="round small" aria-label="Recentrer la vue"><svg viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
       </div>
     </section>
@@ -191,7 +199,7 @@ async function viewPlan(id: string) {
       <div class="tabs" role="tablist"><button role="tab" data-p="bom" aria-selected="true">Pièces</button><button role="tab" data-p="print" aria-selected="false">Impression</button></div>
       <div id="bom" role="tabpanel"></div>
       <div id="print" role="tabpanel" hidden></div>
-      <p class="credit">${pack.author ? `Modèle LDraw : ${esc(pack.author.replace(/\s*\[.*/, ''))}. ` : ''}Pièces : LDraw.org, licence CC BY.</p>
+      <p class="credit">${info?.kit ? 'Inventaire : Rebrickable. ' : ''}${pack.author ? `Modèle LDraw : ${esc(pack.author.replace(/\s*\[.*/, ''))}. ` : ''}Pièces : LDraw.org, licence CC BY.</p>
     </aside>
   </div>`;
   const $ = <T extends HTMLElement>(s: string) => app.querySelector<T>(s)!;
@@ -222,7 +230,7 @@ async function viewPlan(id: string) {
     }).join('') + (ls.length > 8 ? `<p>et ${ls.length - 8} autres</p>` : '');
   };
   if (st) {
-    st.show(pack, colors);
+    st.show(pack, colors, !!info?.kit);
     st.onTime = sync;
     sync();
     const rate = () => { const v = +$<HTMLSelectElement>('#speed').value; st.speed = v || Math.max(1, S / 40); };
@@ -271,6 +279,7 @@ async function viewPlan(id: string) {
   const all = linesOf(pack);
   const bom = $('#bom');
   bom.innerHTML = `
+    ${info?.kit ? `<p class="note first">Ce set n’a pas de plan 3D libre : voici son inventaire, rangé par couleur. ${info.absent ? `Pièces absentes de la bibliothèque : ${info.absent.map((a) => `${esc(a.ref)} (${a.qty}×)`).join(', ')}. ` : ''}Pour le montage, utilise la notice officielle.</p>` : ''}
     <div class="picked" id="picked" hidden></div>
     <input type="search" id="bq" placeholder="Référence, nom ou couleur" aria-label="Chercher une pièce">
     <ul class="bom">${all.map((l, i) => {
@@ -369,7 +378,7 @@ function printPanel(root: HTMLElement, pack: PackModel, colors: Colors, title: s
         const p = pack.parts[l.part], c = colorOf(colors, l.color);
         return { ref: p.canon, name: p.name, hex: c.hex, colorName: c.name, qty: l.qty, part: ready.get(l.part)! };
       });
-      showPlates(out, jobs, sec ? `${title} - ${pretty(sec.name)}` : title, csv, `${title} : modèle LDraw de ${pack.author || 'auteur inconnu'}.`);
+      showPlates(out, jobs, sec ? `${title} - ${pretty(sec.name)}` : title, csv, pack.author ? `${title} : modèle LDraw de ${pack.author}.` : `${title} : inventaire Rebrickable.`);
     } catch (e) {
       out.innerHTML = `<p class="note">La préparation a échoué : ${esc((e as Error).message)}</p>`;
     } finally {
@@ -634,7 +643,7 @@ route();
     document.body.append(el);
     const s = new Stage(el);
     s.renderer.setPixelRatio(1);
-    s.show(await loadPack(slug), await loadColors());
+    s.show(await loadPack(slug), await loadColors(), slug.endsWith('-kit'));
     s.render();
     const url = s.renderer.domElement.toDataURL('image/webp', 0.86);
     s.dispose();

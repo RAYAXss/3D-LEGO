@@ -5,6 +5,7 @@ import { decodePack, type PackModel, type PartMeta } from './core/pack.ts';
 
 export interface ModelInfo {
   slug: string; num: string; title: string; theme: string; author: string;
+  year: number; kit?: boolean; absent?: { ref: string; qty: number }[];
   pieces: number; kinds: number; steps: number; bytes: number;
 }
 /** référence, nom, catégorie, largeur, hauteur, profondeur (LDU), plan contenant la géométrie */

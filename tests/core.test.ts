@@ -91,7 +91,7 @@ test('exports 3MF et OBJ cohérents', () => {
 });
 
 test('données livrées : le pack du destroyer se relit et se prépare', () => {
-  const pack = decodePack(gunzipSync(fs.readFileSync(new URL('../public/data/models/10030-imperial-star-destroyer-ucs.bin', import.meta.url))));
+  const pack = decodePack(gunzipSync(fs.readFileSync(new URL('../public/data/models/10030-imperial-star-destroyer.bin', import.meta.url))));
   assert.equal(pack.items.length / 3, 3037);
   const again = decodePack(encodePack(pack));
   assert.deepEqual(again.items, pack.items);
