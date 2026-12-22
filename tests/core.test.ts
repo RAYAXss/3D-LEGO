@@ -1,0 +1,103 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { unzipSync, strFromU8 } from 'fflate';
+import { flattenPart, parseModel, bounds } from '../src/core/ldraw.ts';
+import { brickSpec, makeBrick } from '../src/core/brick.ts';
+import { openRatio, packPlates, preparePart, volume, BEDS } from '../src/core/print.ts';
+import { to3MF, toOBJ } from '../src/core/export.ts';
+import { decodePack, encodePack } from '../src/core/pack.ts';
+
+/** Chaque arête doit être partagée par exactement deux triangles de sens opposés. */
+function manifold(index: Uint32Array) {
+  const e = new Map<string, number>();
+  for (let i = 0; i < index.length; i += 3)
+    for (let k = 0; k < 3; k++) {
+      const key = `${index[i + k]}>${index[i + ((k + 1) % 3)]}`;
+      e.set(key, (e.get(key) ?? 0) + 1);
+    }
+  for (const [k, n] of e) {
+    const [a, b] = k.split('>');
+    if (n !== 1 || e.get(`${b}>${a}`) !== 1) return false;
+  }
+  return true;
+}
+
+test('les briques paramétriques sont étanches et aux bonnes cotes', () => {
+  for (const [name, w, d, h] of [
+    ['Brick 2 x 4', 31.8, 15.8, 11.3], ['Brick 1 x 1', 7.8, 7.8, 11.3], ['Plate 1 x 8', 63.8, 7.8, 4.9],
+    ['Plate 6 x 12', 95.8, 47.8, 4.9], ['Tile 2 x 2 with Groove', 15.8, 15.8, 3.2],
+  ] as const)
+    for (const fit of [0, 0.1, 0.25]) {
+      const m = makeBrick(brickSpec(name)!, fit);
+      assert.ok(manifold(m.index), `${name} fit ${fit}`);
+      const b = bounds(m.pos);
+      [w, d, h].forEach((v, i) => assert.ok(Math.abs(b.max[i] - b.min[i] - v) < 1e-3, `${name} axe ${i}`));
+      assert.ok(openRatio(m) === 0);
+    }
+  assert.equal(brickSpec('Brick 2 x 4 with Holes'), null);
+  assert.ok(volume(makeBrick(brickSpec('Brick 2 x 4')!)) < 31.8 * 15.8 * 9.6 * 0.6);
+});
+
+test('BFC : les faces d’un cube restent orientées vers l’extérieur', () => {
+  const box = ['0 Box', '0 BFC CERTIFY CCW', '4 16 -1 -1 -1 1 -1 -1 1 -1 1 -1 -1 1', '4 16 -1 1 1 1 1 1 1 1 -1 -1 1 -1',
+    '4 16 -1 -1 1 1 -1 1 1 1 1 -1 1 1', '4 16 1 -1 -1 -1 -1 -1 -1 1 -1 1 1 -1', '4 16 1 -1 1 1 -1 -1 1 1 -1 1 1 1', '4 16 -1 -1 -1 -1 -1 1 -1 1 1 -1 1 -1'].join('\n');
+  const signed = (g: { pos: Float32Array; index: Uint32Array }) => {
+    let v = 0;
+    for (let i = 0; i < g.index.length; i += 3) {
+      const [a, b, c] = [0, 1, 2].map((k) => g.pos.subarray(g.index[i + k] * 3, g.index[i + k] * 3 + 3));
+      v += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    return v / 6;
+  };
+  const src = (n: string) => (n === 'box.dat' ? box : n === 'mir.dat' ? '0 M\n0 BFC CERTIFY CCW\n1 16 0 0 0 -1 0 0 0 1 0 0 0 1 box.dat' : null);
+  const a = signed(flattenPart('box.dat', src)), b = signed(flattenPart('mir.dat', src));
+  assert.ok(Math.abs(Math.abs(a) - 8) < 1e-6);
+  assert.ok(Math.abs(a - b) < 1e-6, 'miroir : même orientation');
+});
+
+test('MPD : sous-ensembles, couleurs héritées et étapes', () => {
+  const m = parseModel('0 FILE a.ldr\n0 Nom\n1 4 0 0 0 1 0 0 0 1 0 0 0 1 b.ldr\n0 STEP\n1 1 0 -24 0 1 0 0 0 1 0 0 0 1 3001.dat\n0 FILE b.ldr\n0 b\n1 16 10 0 0 1 0 0 0 1 0 0 0 1 3003.DAT\n', () => false);
+  assert.deepEqual(m.items.map((i) => [i.ref, i.color, i.step, i.m[0]]), [['3003', 4, 0, 10], ['3001', 1, 1, 0]]);
+  assert.deepEqual(m.steps, ['b', 'assemblage']);
+});
+
+test('planches : rien ne se chevauche ni ne déborde, aucune pièce perdue', () => {
+  const items = Array.from({ length: 30 }, (_, i) => ({ key: 'k' + i, group: i % 3 ? 'a' : 'b', w: 10 + ((i * 7) % 90), d: 6 + ((i * 5) % 40), h: 10, qty: 1 + (i % 9) }));
+  for (const bed of BEDS) {
+    const { plates, rejected } = packPlates(items, bed);
+    assert.equal(rejected.length, 0);
+    assert.equal(plates.reduce((n, p) => n + p.items.length, 0), items.reduce((n, i) => n + i.qty, 0));
+    for (const { items: it } of plates)
+      it.forEach((a, i) => {
+        assert.ok(a.x - a.w / 2 >= 7.99 && a.x + a.w / 2 <= bed.w - 7.99 && a.y - a.d / 2 >= 7.99 && a.y + a.d / 2 <= bed.d - 7.99);
+        for (const b of it.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.d + b.d) / 2);
+      });
+  }
+  assert.equal(packPlates([{ key: 'x', group: 'a', w: 400, d: 10, h: 5, qty: 1 }], BEDS[1]).rejected.length, 1);
+});
+
+test('exports 3MF et OBJ cohérents', () => {
+  const mesh = makeBrick(brickSpec('Plate 1 x 1')!);
+  const p = [{ id: '3024', name: 'Plate <1 x 1>', color: '#c91a09', mesh, at: [{ x: 20, y: 20, rot: false }, { x: 40, y: 20, rot: true }] }];
+  const xml = strFromU8(unzipSync(to3MF(p, 'T'))['3D/3dmodel.model']);
+  assert.equal(xml.match(/<triangle /g)!.length, mesh.index.length / 3);
+  assert.equal(xml.match(/<item /g)!.length, 2);
+  assert.ok(!xml.includes('<1 x 1>'));
+  const obj = toOBJ(p);
+  assert.equal(obj.match(/^v /gm)!.length, (mesh.pos.length / 3) * 2);
+  assert.equal(Math.max(...obj.match(/^f .*$/gm)!.flatMap((l) => l.slice(2).split(' ').map(Number))), (mesh.pos.length / 3) * 2);
+});
+
+test('données livrées : le pack du destroyer se relit et se prépare', () => {
+  const pack = decodePack(gunzipSync(fs.readFileSync(new URL('../public/data/models/10030-imperial-star-destroyer-ucs.bin', import.meta.url))));
+  assert.equal(pack.items.length / 3, 3037);
+  const again = decodePack(encodePack(pack));
+  assert.deepEqual(again.items, pack.items);
+  const g = pack.geoms[5], h = again.geoms[5];
+  assert.deepEqual(h.index, g.index);
+  g.pos.forEach((v, i) => assert.ok(Math.abs(v - h.pos[i]) < 0.02));
+  const r = preparePart(pack.parts[5].name, g, 0.1);
+  assert.ok(r.grams > 0 && bounds(r.mesh.pos).min[2] === 0);
+});

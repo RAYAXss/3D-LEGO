@@ -1,0 +1,28 @@
+{
+  "name": "brickforge-3d",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "node --test 'tests/*.test.ts'",
+    "data": "bash scripts/fetch-library.sh && node scripts/bake.ts",
+    "thumbs": "node scripts/thumbs.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/rethink-sans": "^5.3.1",
+    "fflate": "^0.8.4",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/three": "^0.188.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5"
+  }
+}
