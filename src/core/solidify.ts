@@ -198,6 +198,19 @@ export function solidify(m: Mesh): SolidReport {
     capHoles();
     splitT();
   }
+  // Deux facettes dos à dos sur les mêmes sommets n'enferment rien : on retire la paire.
+  const faces = new Map<string, { t: number[]; odd: boolean }[]>();
+  for (const t of tris) {
+    const key = [...t].sort((a, b) => a - b);
+    const r = t.indexOf(key[0]);
+    const odd = t[(r + 1) % 3] !== key[1];
+    const l = faces.get(key.join()) ?? [];
+    const k = l.findIndex((f) => f.odd !== odd);
+    if (k >= 0) l.splice(k, 1);
+    else l.push({ t, odd });
+    faces.set(key.join(), l);
+  }
+  tris = [...faces.values()].flatMap((l) => l.map((f) => f.t));
   const open = border().size;
   const flat = tris.flat();
   return { mesh: { pos: new Float32Array(pos), index: new Uint32Array(flat) }, open, rough };
