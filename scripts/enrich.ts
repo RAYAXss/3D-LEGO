@@ -8,6 +8,10 @@ import fs from 'node:fs';
 import { gunzipSync } from 'fflate';
 import { attachFits, commonGeoms, decodeFits, decodePack, resolvePack } from '../src/core/pack.ts';
 import { plaFit, preparePart, type PlaFit } from '../src/core/print.ts';
+import { initUnion } from '../src/core/union.ts';
+
+// Fusion des coques (Manifold), comme dans le site.
+await initUnion();
 
 const DIR = 'public/data';
 const read = (f: string) => decodePack(gunzipSync(fs.readFileSync(`${DIR}/${f}`)));

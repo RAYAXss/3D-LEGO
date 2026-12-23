@@ -197,6 +197,7 @@ summary::before{content:"";width:7px;height:7px;border:solid currentColor;border
 .plates svg{width:100%;display:block;margin-bottom:6px;border-radius:8px}.plates .bed{fill:light-dark(#2b2f34,#0b0d0f)}
 .plates rect:not(.bed){stroke:#0007;stroke-width:.5}
 .plates button:hover .bed{fill:light-dark(#3a3f45,#1a1d21)}
+.plates .off{fill:#e3000b;fill-opacity:.35}
 .plates b{font-weight:600;font-size:14px}
 .plates span{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--soft)}
 .plates i,.swatches button{border:1px solid #0003}

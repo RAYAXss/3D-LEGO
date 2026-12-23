@@ -3,9 +3,13 @@ import './style.css';
 import { zip, strToU8, type AsyncZippable } from 'fflate';
 import { importModel, loadColors, loadModels, loadPack, loadPartGeom, loadParts, thumbUrl, type ModelInfo, type PartRow } from './data.ts';
 import { brickSpec, makeBrick } from './core/brick.ts';
-import { BEDS, LDU, SETTINGS, filamentMeters, packPlates, plaFit, preparePart, slicerPreset, volume, PLA_DENSITY, type Plate, type PlateItem, type PrintPart } from './core/print.ts';
+import { BEDS, usable, LDU, SETTINGS, filamentMeters, packPlates, plaFit, preparePart, slicerPreset, volume, PLA_DENSITY, type Bed, type Plate, type PlateItem, type PrintPart } from './core/print.ts';
 import { to3MF, toOBJ, type PlacedMesh } from './core/export.ts';
 import { ioToLdraw } from './core/io.ts';
+import { initUnion } from './core/union.ts';
+import manifoldWasm from 'manifold-3d/manifold.wasm?url';
+/** Union des coques (Manifold) : à attendre avant toute préparation de pièce. */
+const printReady = () => initUnion(manifoldWasm).catch(() => toast('Le module de fusion des volumes n’a pas pu se charger : les pièces restent en plusieurs coques.'));
 import type { PackModel } from './core/pack.ts';
 import { Stage, colorOf, partThumb, singlePart, type Colors } from './viewer.ts';
 
@@ -697,7 +701,7 @@ const monoName = () => FILAMENTS.find((f) => f[1] === prefs.mono)?.[0] ?? 'Coule
 
 function bedFields() {
   return `
-  <label class="field">Imprimante<select id="bed">${BEDS.map((b) => `<option value="${b.id}"${b.id === prefs.bed ? ' selected' : ''}>${b.name} (${b.w} × ${b.d} mm)</option>`).join('')}</select></label>
+  <label class="field">Imprimante<select id="bed">${BEDS.map((b) => `<option value="${b.id}"${b.id === prefs.bed ? ' selected' : ''}>${b.name} (${usable(b).join(' × ')} mm)</option>`).join('')}</select></label>
   <label class="field">Jeu d’emboîtement <output id="fitv">${prefs.fit.toFixed(2).replace('.', ',')} mm</output><input id="fit" type="range" min="0" max="0.25" step="0.01" value="${prefs.fit}"></label>`;
 }
 function wireBed(root: HTMLElement, change: () => void) {
@@ -722,6 +726,7 @@ function wirePreset(root: HTMLElement) {
   root.querySelector('#preset')!.addEventListener('click', () => save(`BrickForge-${bedNow().id.toUpperCase()}.json`, slicerPreset(bedNow())));
 }
 
+const SUPPORTED = ' · avec supports';
 interface Job { ref: string; name: string; hex: string; colorName: string; qty: number; part: PrintPart }
 
 /** `onLook` : la couleur ou le mode a changé ; `swatch` vaut vrai quand une bobine vient d'être choisie. */
@@ -791,6 +796,7 @@ function printPanel(root: HTMLElement, pack: PackModel, colors: Colors, title: s
       const ready = new Map<number, PrintPart>();
       const kinds = [...new Set(lines.map((l) => l.part))];
       out.innerHTML = '<progress max="1" value="0"></progress><p class="note">Fermeture et contrôle des pièces…</p>';
+      await printReady();
       let t = performance.now();
       for (let i = 0; i < kinds.length; i++) {
         ready.set(kinds[i], preparePart(pack.parts[kinds[i]].name, pack.geoms[kinds[i]], prefs.fit));
@@ -818,8 +824,12 @@ function printPanel(root: HTMLElement, pack: PackModel, colors: Colors, title: s
 
 const mono = () => prefs.mode === 'mono';
 const fillOf = (j: Job) => (mono() ? prefs.mono : j.hex);
-function drawPlate(plate: Plate, jobs: Job[], bed: { w: number; d: number }) {
-  return `<svg viewBox="0 0 ${bed.w} ${bed.d}" role="img" aria-label="Disposition du plateau"><rect class="bed" width="${bed.w}" height="${bed.d}" rx="6"/>${plate.items.map((p) => {
+function drawPlate(plate: Plate, jobs: Job[], bed: Bed) {
+  // Zones hors d'atteinte ou interdites, hachurées comme dans Bambu Studio.
+  const [x0, , x1] = bed.area ?? [0, 0, bed.w, bed.d];
+  const off = [...(x0 > 0 ? [[0, 0, x0, bed.d]] : []), ...(x1 < bed.w ? [[x1, 0, bed.w, bed.d]] : []), ...(bed.exclude ?? [])]
+    .map(([a, b, c, d]) => `<rect class="off" x="${a}" y="${bed.d - Math.min(d, bed.d)}" width="${c - a}" height="${Math.min(d, bed.d) - b}"/>`).join('');
+  return `<svg viewBox="0 0 ${bed.w} ${bed.d}" role="img" aria-label="Disposition du plateau"><rect class="bed" width="${bed.w}" height="${bed.d}" rx="6"/>${off}${plate.items.map((p) => {
     const j = jobs[+p.key];
     return `<rect x="${(p.x - p.w / 2).toFixed(1)}" y="${(bed.d - p.y - p.d / 2).toFixed(1)}" width="${p.w.toFixed(1)}" height="${p.d.toFixed(1)}" rx=".8" fill="${esc(fillOf(j))}"><title>${esc(j.ref)} ${esc(j.name)}</title></rect>`;
   }).join('')}</svg>`;
@@ -840,36 +850,41 @@ const weight = (g: number) => (g >= 1000 ? (g / 1000).toLocaleString('fr-FR', { 
 
 function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => string, credit: string, soft: number) {
   const bed = bedNow();
-  const items: PlateItem[] = jobs.map((j, i) => ({ key: String(i), group: mono() ? monoName() : j.colorName, w: j.part.size[0], d: j.part.size[1], h: j.part.size[2], qty: j.qty }));
+  // Les pièces qui ont besoin de supports vont sur leurs propres plateaux : on n'active les supports que là.
+  const items: PlateItem[] = jobs.map((j, i) => ({ key: String(i), group: (mono() ? monoName() : j.colorName) + (j.part.supports ? SUPPORTED : ''), w: j.part.size[0], d: j.part.size[1], h: j.part.size[2], qty: j.qty }));
   const { plates, rejected } = packPlates(items, bed, prefs.gap);
   const grams = jobs.reduce((s, j) => s + j.part.grams * j.qty, 0);
   const plateGrams = (p: Plate) => p.items.reduce((s, it) => s + jobs[+it.key].part.grams, 0);
   const n = jobs.reduce((s, j) => s + j.qty, 0);
   const uniq = [...new Map(jobs.map((j) => [j.ref, j])).values()];
   const flagged = uniq.filter((j) => j.part.quality === 'a-verifier');
+  const propped = uniq.filter((j) => j.part.supports);
   const advice = new Map<string, string[]>();
   for (const j of uniq) if (j.part.advice) advice.set(j.part.advice, [...(advice.get(j.part.advice) ?? []), j.ref]);
   const fitted = jobs.filter((j) => j.part.fitted).reduce((s, j) => s + j.qty, 0);
   const spools = new Set(plates.map((p) => p.group)).size;
-  const label = (i: number) => (mono() ? `plateau-${String(i + 1).padStart(2, '0')}` : `${String(i + 1).padStart(2, '0')}-${slug(plates[i].group)}`);
+  const label = (i: number) => (mono() ? `plateau-${String(i + 1).padStart(2, '0')}${plates[i].group.endsWith(SUPPORTED) ? '-avec-supports' : ''}` : `${String(i + 1).padStart(2, '0')}-${slug(plates[i].group)}`);
   const ext = prefs.format;
   const swatch = (p: Plate) => `<i style="background:${esc(fillOf(jobs[+p.items[0].key]))}"></i>`;
   out.innerHTML = `
   <div class="sum">
-    <p><b>${plates.length > 1 ? `${nf.format(plates.length)} plateaux` : '1 plateau'}</b> de ${bed.w} × ${bed.d} mm pour ${plural(n, 'pièce')}</p>
+    <p><b>${plates.length > 1 ? `${nf.format(plates.length)} plateaux` : '1 plateau'}</b> de ${usable(bed).join(' × ')} mm pour ${plural(n, 'pièce')}, calculés pour l’imprimante ${esc(bed.name)}</p>
     <p>Environ ${weight(grams)} de PLA, soit ${filamentMeters(grams).toLocaleString('fr-FR', { maximumFractionDigits: 0 })} m de filament${grams > 50 ? ` (${(grams / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 2 })} bobine de 1 kg)` : ''}${mono() ? `, une seule bobine ${esc(monoName().toLowerCase())}` : `, ${plural(spools, 'couleur')}, sans purge`}.</p>
   </div>
+  <p class="note">Chaque pièce est posée à au moins 8 mm des bords et des zones interdites du plateau (${esc(bed.name)}${bed.exclude ? ', dont le coin du coupe-filament' : ''}). Si tu imprimes sur une autre imprimante, choisis-la plus haut et recalcule, sinon des pièces sortiront du plateau.</p>
+  ${propped.length ? `<p class="note">${plural(propped.reduce((t, j) => t + j.qty, 0), 'pièce')} n’${propped.length > 1 ? 'ont' : 'a'} aucune face où se poser sans partie flottante (${propped.map((j) => esc(j.ref)).join(', ')}). Elles sont sur des plateaux à part, marqués « avec supports » : active les supports arborescents pour ces plateaux seulement.</p>` : ''}
   ${soft ? `<p class="note">${plural(soft, 'élément')} souple${soft > 1 ? 's' : ''} (tuyau, câble, chaîne) hors des plateaux : ${soft > 1 ? 'ils se plient' : 'il se plie'} au montage. Prends l’original, un tuyau du commerce ou du TPU.</p>` : ''}
   <button class="btn" id="zip">Tout télécharger (ZIP)</button>
   <p class="hint">Le ZIP contient les plateaux en ${ext.toUpperCase()}, chaque pièce en OBJ, la nomenclature, le préréglage Bambu Studio et une notice.</p>
   <details><summary>Contrôle des pièces</summary><ul>
     <li>Ton jeu d’emboîtement est appliqué à ${plural(fitted, 'pièce')} sur ${nf.format(n)} : tenons, tubes, trous, goupilles et axes.</li>
     ${n > fitted ? `<li>${plural(n - fitted, 'pièce')} sans surface d’emboîtement reconnue, laissée${n - fitted > 1 ? 's' : ''} aux cotes d’origine.</li>` : ''}
+    <li>Chaque pièce est un seul volume fermé, posée sur la face qui évite les régions flottantes.</li>
     ${flagged.length ? `<li>À vérifier dans le slicer : ${flagged.map((j) => esc(j.ref)).join(', ')}.</li>` : ''}
     ${rejected.length ? `<li>Trop grandes pour ce plateau, exclues : ${rejected.map((r) => esc(jobs[+r.key].ref)).join(', ')}.</li>` : ''}
     ${[...advice].map(([a, r]) => `<li>${esc(a)} <small>${r.map(esc).join(', ')}</small></li>`).join('')}
   </ul></details>
-  <ol class="plates">${plates.slice(0, 200).map((p, i) => `<li><button data-i="${i}" title="Télécharger ce plateau">${drawPlate(p, jobs, bed)}<b>Plateau ${i + 1}</b><span>${mono() ? '' : `${swatch(p)}${esc(p.group)}, `}${plural(p.items.length, 'pièce')}, ${weight(plateGrams(p))}</span></button></li>`).join('')}</ol>
+  <ol class="plates">${plates.slice(0, 200).map((p, i) => `<li><button data-i="${i}" title="Télécharger ce plateau">${drawPlate(p, jobs, bed)}<b>Plateau ${i + 1}</b><span>${p.group.endsWith(SUPPORTED) ? '<em class="tag delicate">Supports</em> ' : ''}${mono() ? '' : `${swatch(p)}${esc(p.group.replace(SUPPORTED, ''))}, `}${plural(p.items.length, 'pièce')}, ${weight(plateGrams(p))}</span></button></li>`).join('')}</ol>
   ${plates.length > 200 ? `<p class="note">Les ${plates.length - 200} derniers plateaux sont dans le ZIP.</p>` : ''}`;
   out.querySelector('.plates')!.addEventListener('click', (e) => {
     const b = (e.target as HTMLElement).closest('button');
@@ -886,6 +901,8 @@ function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => str
         mono() ? `Couleurs : tout en une couleur (${monoName()}), ${plates.length} plateaux.` : `Couleurs : une couleur par plateau, ${spools} bobines. Le nom de chaque fichier donne sa couleur.`, '',
         `plateaux/ : ouvrir chaque fichier dans Bambu Studio ou OrcaSlicer (un projet par plateau).`, 'pieces-obj/ : chaque pièce seule, en mm, Z vers le haut.',
         'reglages/ : préréglage à importer dans Bambu Studio (Fichier > Importer > Importer des configurations), puis à choisir comme réglage de processus.', '',
+        `Plateaux calculés pour l'imprimante ${bed.name} (${usable(bed).join(' x ')} mm utiles), à 8 mm des bords et des zones interdites du plateau (coupe-filament, etc.). Sur une autre imprimante, recalcule-les sur le site.`,
+        propped.length ? `Plateaux « avec supports » : ${propped.map((j) => j.ref).join(', ')} n'ont aucune pose sans partie flottante. Active les supports arborescents pour ces plateaux seulement.` : "Aucune pièce n'a besoin de supports.", '',
         'Réglages de départ (PLA, buse 0,4 mm) :', ...SETTINGS.map(([k, v]) => `  ${k} : ${v}`),
         '  Le jeu est déjà dans la géométrie : ne pas ajouter de compensation X-Y.', '',
         'Imprimer d\'abord la planche de calibrage du site.', '',
@@ -997,6 +1014,7 @@ async function viewPart(ref: string) {
     $('#w').remove();
     st?.show(singlePart(geom, 4), colors);
     st?.frameOrbit(1.15);
+    await printReady();
     let p: PrintPart;
     const calc = () => {
       p = preparePart(row[1], geom, prefs.fit);
@@ -1044,7 +1062,7 @@ async function viewCalib() {
       <p>Même principe avec une goupille, un axe et une poutre par jeu. Les six rangées vont du jeu le plus serré, devant, au plus large, au fond : décolle-les une par une pour ne pas les mélanger. La goupille et l’axe doivent entrer à la main et tenir seuls.</p>
       <button class="btn ghost" id="dlt">Télécharger la planche Technic (3MF)</button>
     </div><div>
-      <label class="field">Imprimante<select id="bed">${BEDS.map((b) => `<option value="${b.id}"${b.id === prefs.bed ? ' selected' : ''}>${b.name} (${b.w} × ${b.d} mm)</option>`).join('')}</select></label>
+      <label class="field">Imprimante<select id="bed">${BEDS.map((b) => `<option value="${b.id}"${b.id === prefs.bed ? ' selected' : ''}>${b.name} (${usable(b).join(' × ')} mm)</option>`).join('')}</select></label>
       ${settingsCard()}
       <p class="note">Briques et plaques posées tenons en haut, sans support. Le jeu est déjà dans la géométrie : la compensation X-Y reste à 0.</p>
     </div></div></section>`;
@@ -1065,6 +1083,7 @@ async function viewCalib() {
   dlt.addEventListener('click', async () => {
     dlt.disabled = true;
     try {
+      await printReady();
       const rows = await loadParts();
       const set = await Promise.all([['60483', 40], ['3673', 72], ['4519', 104]].map(async ([ref, x]) => {
         const row = rows.find((r) => r[0] === ref)!;
