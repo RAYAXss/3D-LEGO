@@ -1,0 +1,6 @@
+{
+  // Site statique sur Cloudflare : seul le contenu de dist/ est servi.
+  "name": "brickforge-3d",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" }
+}

@@ -47,6 +47,11 @@ Les pièces présentes dans au moins 15 plans sont stockées une seule fois, dan
 Les tuyaux, câbles et ficelles, dessinés segment par segment dans les fichiers LDraw, sont recollés en une seule
 pièce souple par `src/core/hose.ts` ; ils apparaissent au montage mais pas sur les planches.
 
+## Mise en ligne
+
+Cloudflare (Workers & Pages, « Import a repository ») : commande de build `npm run build`, commande de
+déploiement `npx wrangler deploy`. Le reste est dans `wrangler.jsonc`. Chaque push republie le site.
+
 ## Licences
 
 Pièces et modèles : auteurs [LDraw.org](https://www.ldraw.org), CC BY (2.0 ou 4.0 selon les fichiers),
