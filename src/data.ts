@@ -1,3 +1,4 @@
+import { isFlex, joinHoses } from './core/hose.ts';
 import { gunzipSync } from 'fflate';
 import type { LColor, PartGeom } from './core/ldraw.ts';
 import { flattenPart, normName, parseModel, refOf, bounds } from './core/ldraw.ts';
@@ -110,8 +111,10 @@ export function loadPartGeom(row: PartRow): Promise<PartGeom> {
 export async function importModel(name: string, text: string, onTick: (n: number) => void): Promise<PackModel> {
   const m = parseModel(text, () => false);
   if (!m.items.length) throw new Error('Aucune pièce trouvée : le fichier doit être au format LDraw (.mpd ou .ldr).');
+  const files = await closure([...new Set(m.items.map((i) => i.ref + '.dat'))], m.inline, onTick);
+  joinHoses(m, (n) => files.get(n));
+  for (const [n, t] of m.inline) files.set(n, t);
   const refs = [...new Set(m.items.map((i) => i.ref))];
-  const files = await closure(refs.map((r) => r + '.dat'), m.inline, onTick);
   const keep = new Map<string, number>();
   const parts: PartMeta[] = [];
   const geoms: PartGeom[] = [];
@@ -124,7 +127,7 @@ export async function importModel(name: string, text: string, onTick: (n: number
     if (mv) { canon = refOf(mv[1]); t = titleOf(canon + '.dat') || t; }
     const b = bounds(g.pos);
     keep.set(ref, parts.length);
-    parts.push({ ref, canon, name: t.replace(/^[~=_]+/, ''), size: [0, 1, 2].map((k) => +(b.max[k] - b.min[k]).toFixed(1)) as [number, number, number] });
+    parts.push({ ref, canon, name: t.replace(/^[~=_]+/, ''), flex: isFlex(ref) || undefined, size: [0, 1, 2].map((k) => +(b.max[k] - b.min[k]).toFixed(1)) as [number, number, number] });
     geoms.push(g);
   }
   const items = m.items.filter((i) => keep.has(i.ref));

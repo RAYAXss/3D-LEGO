@@ -18,7 +18,7 @@ const bad: string[] = [];
 for (const f of fs.readdirSync('public/data/models')) {
   const p = attachFits(resolvePack(read('models/' + f), common), f.replace('.bin', ''), fits);
   p.parts.forEach((m, i) => {
-    if (seen.has(m.ref) || !mine(m.ref)) return;
+    if (m.flex || seen.has(m.ref) || !mine(m.ref)) return;
     const t = performance.now();
     const r = preparePart(m.name, p.geoms[i], fit);
     const q = r.quality;
@@ -29,7 +29,7 @@ for (const f of fs.readdirSync('public/data/models')) {
     if (q === 'a-verifier') bad.push(`${m.ref} ${m.name}`);
   });
   for (let i = 0; i < p.items.length; i += 3) {
-    const q = seen.get(p.parts[p.items[i]].ref);
+    const q = p.parts[p.items[i]].flex ? undefined : seen.get(p.parts[p.items[i]].ref);
     if (!q) continue;
     if (fitted.has(p.parts[p.items[i]].ref)) adjusted++;
     pieces[q] = (pieces[q] ?? 0) + 1;

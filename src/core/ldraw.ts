@@ -148,6 +148,8 @@ export interface Instance {
   color: number;
   step: number;
   m: Mat;
+  /** Sous-fichier d'origine (numéro d'appel, repère) et position dans celui-ci. */
+  at?: { id: number; parent: Mat; local: Mat };
 }
 export interface Model {
   title: string;
@@ -207,7 +209,9 @@ export function parseModel(text: string, isPart: (name: string) => boolean): Mod
     inline,
   };
 
+  let calls = 0;
   const walk = (name: string, m: Mat, color: number, label: string, depth: number) => {
+    const id = calls++;
     let pending: Instance[] = [];
     const flush = () => {
       if (!pending.length) return;
@@ -229,11 +233,12 @@ export function parseModel(text: string, isPart: (name: string) => boolean): Mod
       let c = Number(t[1]);
       if (c === 16 || Number.isNaN(c)) c = color;
       const child = normName(t.slice(14).join(' '));
-      const cm = mul(m, t.slice(2, 14).map(Number));
+      const local = t.slice(2, 14).map(Number);
+      const cm = mul(m, local);
       if (files.has(child) && !inline.has(child) && !(isPart(child) && /\.dat$/.test(child))) {
         // Un sous-ensemble se construit avant d'être assemblé au reste.
         if (depth < 32 && child !== name) walk(child, cm, c, child.replace(/\.(ldr|mpd|dat)$/, ''), depth + 1);
-      } else pending.push({ ref: refOf(child), color: c, step: 0, m: cm });
+      } else pending.push({ ref: refOf(child), color: c, step: 0, m: cm, at: { id, parent: m, local } });
     }
     flush();
   };

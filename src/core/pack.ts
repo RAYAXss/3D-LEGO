@@ -7,6 +7,8 @@ export interface PartMeta {
   /** Référence actuelle si la pièce a été renumérotée. */
   canon: string;
   name: string;
+  /** Tuyau, câble ou ficelle recollé (voir hose.ts) : exclu des planches. */
+  flex?: boolean;
   /** Dimensions en LDU : largeur, hauteur, profondeur. */
   size: [number, number, number];
 }

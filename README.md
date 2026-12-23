@@ -27,8 +27,8 @@ npm test
 | Briques, plaques, tuiles rectangulaires | régénérées par `src/core/brick.ts`, étanches | oui |
 | Autres pièces | maillage LDraw refermé par `src/core/solidify.ts` | oui, sur les tenons, tubes, trous, goupilles, tiges et axes reconnus par `src/core/fit.ts` |
 
-`node scripts/audit.ts` mesure la proportion de pièces tranchables (98,5 % des 681 000 pièces livrées ;
-253 références sur 7 091 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
+`node scripts/audit.ts` mesure la proportion de pièces tranchables (98,2 % des 581 000 pièces à imprimer ;
+251 références sur 6 962 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
 pas un essai : imprimer la planche de calibrage avant une grande série.
 
 ## Régénérer les données
@@ -43,6 +43,9 @@ npm run build && npm run thumbs    # vignettes (Playwright)
 - `scripts/kits.txt` : sets dont on ne livre que l'inventaire.
 
 Les pièces présentes dans au moins 15 plans sont stockées une seule fois, dans `public/data/common.bin`.
+
+Les tuyaux, câbles et ficelles, dessinés segment par segment dans les fichiers LDraw, sont recollés en une seule
+pièce souple par `src/core/hose.ts` ; ils apparaissent au montage mais pas sur les planches.
 
 ## Licences
 

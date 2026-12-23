@@ -8,6 +8,7 @@ import { brickSpec, makeBrick } from '../src/core/brick.ts';
 import { openRatio, packPlates, preparePart, volume, BEDS } from '../src/core/print.ts';
 import { to3MF, toOBJ } from '../src/core/export.ts';
 import { FIT, FIT_STRIDE, growth } from '../src/core/fit.ts';
+import { isFlex, joinHoses } from '../src/core/hose.ts';
 import { solidify } from '../src/core/solidify.ts';
 import { attachFits, commonGeoms, decodeFits, decodePack, encodeFits, encodePack, resolvePack } from '../src/core/pack.ts';
 
@@ -145,4 +146,32 @@ test('jeu réglable : seules les surfaces d’emboîtement bougent, de la valeur
   // La topologie reste celle du maillage refermé.
   assert.deepEqual(s0.mesh.index, s2.mesh.index);
   assert.equal(solidify(s2.mesh).open, 0);
+});
+
+test('tuyaux : les segments qui se touchent deviennent une seule pièce, sans bouger', () => {
+  const seg = '0 LSynth Hose Segment\n0 BFC CERTIFY CCW\n4 16 -1 0 -1 1 0 -1 1 10 1 -1 10 1';
+  const brick = '0 Brick 1 x 1\n4 16 -10 0 -10 10 0 -10 10 24 10 -10 24 10';
+  const line = (x: number, ref: string, c = 0) => `1 ${c} ${x} 0 0 0 1 0 1 0 0 0 0 1 ${ref}`;
+  const hose = [0, 10, 20, 30].map((x) => line(x, 'seg.dat')).join('\n');
+  const mpd = `0 FILE a.ldr\n0 a\n1 4 0 50 0 1 0 0 0 1 0 0 0 1 brick.dat\n0 STEP\n1 16 5 0 0 1 0 0 0 1 0 0 0 1 h.ldr\n1 16 5 90 0 0 0 1 0 1 0 -1 0 0 h.ldr\n0 FILE h.ldr\n0 h\n${hose}\n0 STEP\n${line(200, 'seg.dat')}\n${line(210, 'seg.dat')}\n`;
+  const src = (n: string) => ({ 'seg.dat': seg, 'brick.dat': brick })[n] ?? null;
+  const extent = (m: ReturnType<typeof parseModel>) => {
+    const all: number[] = [];
+    for (const i of m.items) {
+      const g = flattenPart(i.ref + '.dat', (n) => m.inline.get(n) ?? src(n)).pos;
+      for (let v = 0; v < g.length; v += 3) for (let k = 0; k < 3; k++) all.push(i.m[k] + i.m[3 + k * 3] * g[v] + i.m[4 + k * 3] * g[v + 1] + i.m[5 + k * 3] * g[v + 2]);
+    }
+    return bounds(all);
+  };
+  const m = parseModel(mpd, () => false);
+  const before = extent(m);
+  assert.equal(m.items.length, 13);
+  assert.equal(joinHoses(m, src), 8);
+  // Une brique, puis deux tuyaux de deux longueurs, chacun posé deux fois.
+  assert.equal(m.items.length, 5);
+  assert.deepEqual(m.items.map((i) => isFlex(i.ref)).filter(Boolean).length, 4);
+  assert.equal(new Set(m.items.map((i) => i.ref)).size, 3);
+  assert.equal(Math.max(...m.items.map((i) => i.step)), m.steps.length - 1);
+  const after = extent(m);
+  [...before.min, ...before.max].forEach((v, i) => assert.ok(Math.abs(v - [...after.min, ...after.max][i]) < 1e-3));
 });

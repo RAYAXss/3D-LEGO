@@ -11,6 +11,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { bounds, flattenPart, parseColors, parseModel, type Model } from '../src/core/ldraw.ts';
+import { isFlex, joinHoses } from '../src/core/hose.ts';
 import { encodeFits, encodePack, type PartMeta } from '../src/core/pack.ts';
 import { COLORS, ROOT, VENDOR, openLibrary, table, titleOf } from './library.ts';
 import { readKits, type Kit } from './kits.ts';
@@ -57,7 +58,7 @@ if (isMainThread) {
   const parts: any[] = [];
   const uses = new Map<string, number>();
   const fits = new Map<string, Float32Array>();
-  let next = 0;
+  let next = 0, joined = 0;
   // Premier passage : compter les plans qui utilisent chaque pièce.
   const all = jobs.splice(0);
   jobs.push(...all.filter((j) => j.model).map((j) => ({ scan: j.model })));
@@ -69,6 +70,7 @@ if (isMainThread) {
       w.on('message', (r) => {
         if (r?.model) models.push(r.model);
         for (const x of r?.uses ?? []) uses.set(x, (uses.get(x) ?? 0) + 1);
+        joined += r?.joined ?? 0;
         for (const [k, f] of r?.fits ?? []) fits.set(k, f);
         if (r?.parts) parts.push(...r.parts);
         if (r?.skip) console.log('ignoré :', r.skip);
@@ -79,12 +81,12 @@ if (isMainThread) {
     });
   const pool = () => Promise.all(Array.from({ length: Math.max(1, Math.min(os.availableParallelism(), 8)) }, run));
   await pool();
-  const common = [...uses].filter(([, n]) => n >= COMMON).map(([r]) => r);
+  const common = [...uses].filter(([, n]) => n >= COMMON).map(([r]) => r).sort();
   jobs.splice(0, jobs.length, { common }, ...all.map((j) => ({ ...j, common })));
   next = 0;
   await pool();
 
-  models.sort((a, b) => b.pieces - a.pieces);
+  models.sort((a, b) => b.pieces - a.pieces || (a.slug < b.slug ? -1 : 1));
   // Pour le catalogue : le plus petit pack qui contient la géométrie de chaque pièce.
   const where = new Map<string, number>();
   for (const [slug, n] of models.reduce((m, x) => m.set(x.slug, (m.get(x.slug) ?? 0) + 1), new Map<string, number>())) if (n > 1) throw new Error(`Nom en double : ${slug}`);
@@ -100,7 +102,7 @@ if (isMainThread) {
   fs.writeFileSync(path.join(OUT, 'parts.bin'), gzipSync(JSON.stringify(parts), { level: 9 }));
   fs.writeFileSync(path.join(OUT, 'fits.bin'), gzipSync(encodeFits(fits), { level: 9 }));
   fs.writeFileSync(path.join(OUT, 'colors.json'), JSON.stringify(parseColors(fs.readFileSync(COLORS, 'utf8'))));
-  console.log(`${common.length} pièces communes, ${models.length} plans, ${parts.length} pièces`);
+  console.log(`${common.length} pièces communes, ${models.length} plans, ${parts.length} pièces, ${joined} segments de tuyau regroupés`);
 } else {
   void workerData;
   const lib = openLibrary();
@@ -112,6 +114,7 @@ if (isMainThread) {
     if (!job) process.exit(0);
     if (job.scan) {
       const m = parseModel(fs.readFileSync(job.scan, 'utf8'), (n) => lib.files.has(n));
+      if (free(m)) joinHoses(m, lib.src);
       parentPort!.postMessage({ uses: free(m) ? [...new Set(m.items.map((i) => i.ref))].filter((r) => !m.inline.has(r + '.dat')) : [] });
       return;
     }
@@ -147,10 +150,11 @@ if (isMainThread) {
     const text = fs.readFileSync(file, 'utf8');
     const m = parseModel(text, (n) => lib.files.has(n));
     if (!free(m)) return { skip: `${base} (licence non précisée)` };
+    const joined = joinHoses(m, lib.src);
     const src = (n: string) => m.inline.get(n) ?? lib.src(n);
     const num = /^\d+-\d+$/.test(key) ? key.replace(/-1$/, '') : '';
     const title = set?.name || base.replace(/^\d+(-\d+)?\s*-?\s*/, '').replace(/[_-]+/g, ' ').trim() || m.title;
-    return pack(m, src, { num, title, year: set ? +set.year : 0, theme: set?.theme || 'Divers', kit: false });
+    return pack(m, src, { num, title, year: set ? +set.year : 0, theme: set?.theme || 'Divers', kit: false }, joined);
   }
 
   /** Inventaire seul : les pièces sont rangées à plat, une couleur après l'autre. */
@@ -179,7 +183,7 @@ if (isMainThread) {
     return pack(m, lib.src, { num: kit.num.replace(/-1$/, ''), title: kit.title, year: kit.year, theme: kit.theme ?? 'Divers', kit: true, absent: kit.absent });
   }
 
-  function pack(m: Model, src: (n: string) => string | null | undefined, info: { num: string; title: string; year: number; theme: string; kit: boolean; absent?: Kit['absent'] }) {
+  function pack(m: Model, src: (n: string) => string | null | undefined, info: { num: string; title: string; year: number; theme: string; kit: boolean; absent?: Kit['absent'] }, joined = 0) {
     const { num, title, theme } = info;
     const refs = [...new Set(m.items.map((i) => i.ref))];
     const geoms = refs.map((r) => flattenPart(r + '.dat', src));
@@ -197,7 +201,7 @@ if (isMainThread) {
       }
       const b = bounds(g.pos);
       keep.set(refs[i], parts.length);
-      parts.push({ ref: refs[i], canon, name: name.replace(/^[~=_]+/, ''), size: [0, 1, 2].map((k) => +(b.max[k] - b.min[k]).toFixed(1)) as any });
+      parts.push({ ref: refs[i], canon, name: name.replace(/^[~=_]+/, ''), flex: isFlex(refs[i]) || undefined, size: [0, 1, 2].map((k) => +(b.max[k] - b.min[k]).toFixed(1)) as any });
       return true;
     });
     const items = m.items.filter((i) => keep.has(i.ref));
@@ -214,12 +218,12 @@ if (isMainThread) {
     parts.forEach((p, i) => {
       const own = m.inline.has(p.ref + '.dat');
       const key = own ? `${slug}/${p.ref}` : p.ref;
-      if (sent.has(key) || (!own && !kept[i].fits?.length)) return;
+      if (p.flex || sent.has(key) || (!own && !kept[i].fits?.length)) return;
       sent.add(key);
       fits.push([key, kept[i].fits!]);
     });
     return {
-      fits,
+      fits, joined,
       model: {
         slug, num, title, theme, year: info.year, kit: info.kit || undefined, absent: info.absent?.length ? info.absent : undefined, author: m.author.replace(/\s*\[.*/, ''), pieces: items.length,
         refs: parts.map((p) => p.ref), kinds: parts.length, steps: m.steps.length, bytes: bin.length,

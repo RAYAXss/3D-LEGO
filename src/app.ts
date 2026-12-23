@@ -384,7 +384,13 @@ function printPanel(root: HTMLElement, pack: PackModel, colors: Colors, title: s
     try {
       const sc = $<HTMLSelectElement>('#scope').value;
       const sec = sc === '' ? null : secs[+sc];
-      const lines = sec ? linesOf(pack, sec.from, sec.to) : all;
+      const every = sec ? linesOf(pack, sec.from, sec.to) : all;
+      const lines = every.filter((l) => !pack.parts[l.part].flex);
+      const soft = every.reduce((s, l) => s + (pack.parts[l.part].flex ? l.qty : 0), 0);
+      if (!lines.length) {
+        out.innerHTML = '<p class="note">Ce sous-ensemble ne contient que des tuyaux ou câbles souples : rien à imprimer en PLA.</p>';
+        return;
+      }
       const ready = new Map<number, PrintPart>();
       const kinds = [...new Set(lines.map((l) => l.part))];
       out.innerHTML = '<progress max="1" value="0"></progress><p class="note">Fermeture et contrôle des pièces…</p>';
@@ -402,7 +408,7 @@ function printPanel(root: HTMLElement, pack: PackModel, colors: Colors, title: s
         const p = pack.parts[l.part], c = colorOf(colors, l.color);
         return { ref: p.canon, name: p.name, hex: c.hex, colorName: c.name, qty: l.qty, part: ready.get(l.part)! };
       });
-      showPlates(out, jobs, sec ? `${title} - ${pretty(sec.name)}` : title, csv, pack.author ? `${title} : modèle LDraw de ${pack.author}.` : `${title} : inventaire Rebrickable.`);
+      showPlates(out, jobs, sec ? `${title} - ${pretty(sec.name)}` : title, csv, pack.author ? `${title} : modèle LDraw de ${pack.author}.` : `${title} : inventaire Rebrickable.`, soft);
     } catch (e) {
       out.innerHTML = `<p class="note">La préparation a échoué : ${esc((e as Error).message)}</p>`;
     } finally {
@@ -429,7 +435,7 @@ function placed(plate: Plate, jobs: Job[]): PlacedMesh[] {
 }
 const plateBytes = (plate: Plate, jobs: Job[], name: string) => (prefs.format === 'obj' ? strToU8(toOBJ(placed(plate, jobs))) : to3MF(placed(plate, jobs), name));
 
-function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => string, credit: string) {
+function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => string, credit: string, soft: number) {
   const bed = bedNow();
   const items: PlateItem[] = jobs.map((j, i) => ({ key: String(i), group: prefs.byColor ? j.colorName : 'Toutes couleurs', w: j.part.size[0], d: j.part.size[1], h: j.part.size[2], qty: j.qty }));
   const { plates, rejected } = packPlates(items, bed, prefs.gap);
@@ -444,6 +450,7 @@ function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => str
   const ext = prefs.format;
   out.innerHTML = `
   <p class="sum"><b>${plural(plates.length, 'planche')}</b> pour ${plural(n, 'pièce')}, environ ${grams >= 1000 ? (grams / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' kg' : Math.ceil(grams) + ' g'} de PLA sans compter les purges.</p>
+  ${soft ? `<p class="note">${plural(soft, 'élément')} souple${soft > 1 ? 's' : ''} (tuyau, câble, chaîne) hors des planches : ${soft > 1 ? 'ils se plient' : 'il se plie'} au montage. Prends l’original, un tuyau du commerce ou du TPU.</p>` : ''}
   <button class="btn" id="zip">Tout télécharger (ZIP)</button>
   <p class="note">Le ZIP contient les planches en ${ext.toUpperCase()}, chaque pièce en OBJ et la nomenclature.</p>
   <details><summary>Contrôle des pièces</summary><ul>
