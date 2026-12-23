@@ -1,6 +1,7 @@
 // Prépare les données statiques du site à partir de la bibliothèque LDraw.
 //   public/data/models/<slug>.bin  un pack par plan (géométries + étapes)
 //   public/data/common.bin          géométries utilisées par au moins COMMON plans
+//   public/data/fits.bin            surfaces d'emboîtement de chaque pièce (voir src/core/fit.ts)
 //   public/data/parts.bin          index de toutes les pièces (référence, nom, dimensions)
 //   public/data/models.json, colors.json
 // Plans : models/ (les tiens), puis le dépôt officiel OMR, puis le miroir ; kits : scripts/kits.txt.
@@ -10,7 +11,7 @@ import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { bounds, flattenPart, parseColors, parseModel, type Model } from '../src/core/ldraw.ts';
-import { encodePack, type PartMeta } from '../src/core/pack.ts';
+import { encodeFits, encodePack, type PartMeta } from '../src/core/pack.ts';
 import { COLORS, ROOT, VENDOR, openLibrary, table, titleOf } from './library.ts';
 import { readKits, type Kit } from './kits.ts';
 
@@ -55,6 +56,7 @@ if (isMainThread) {
   const models: any[] = [];
   const parts: any[] = [];
   const uses = new Map<string, number>();
+  const fits = new Map<string, Float32Array>();
   let next = 0;
   // Premier passage : compter les plans qui utilisent chaque pièce.
   const all = jobs.splice(0);
@@ -67,6 +69,7 @@ if (isMainThread) {
       w.on('message', (r) => {
         if (r?.model) models.push(r.model);
         for (const x of r?.uses ?? []) uses.set(x, (uses.get(x) ?? 0) + 1);
+        for (const [k, f] of r?.fits ?? []) fits.set(k, f);
         if (r?.parts) parts.push(...r.parts);
         if (r?.skip) console.log('ignoré :', r.skip);
         feed();
@@ -95,12 +98,14 @@ if (isMainThread) {
   for (const p of parts) p.push(where.get(p[0]) ?? -1);
   fs.writeFileSync(path.join(OUT, 'models.json'), '[\n' + models.map((m) => JSON.stringify(m)).join(',\n') + '\n]\n');
   fs.writeFileSync(path.join(OUT, 'parts.bin'), gzipSync(JSON.stringify(parts), { level: 9 }));
+  fs.writeFileSync(path.join(OUT, 'fits.bin'), gzipSync(encodeFits(fits), { level: 9 }));
   fs.writeFileSync(path.join(OUT, 'colors.json'), JSON.stringify(parseColors(fs.readFileSync(COLORS, 'utf8'))));
   console.log(`${common.length} pièces communes, ${models.length} plans, ${parts.length} pièces`);
 } else {
   void workerData;
   const lib = openLibrary();
   let shared = new Set<string>();
+  const sent = new Set<string>();
   // On ne republie que ce que la licence autorise explicitement (CC BY).
   const free = (m: Model) => /Redistributable under|CC[ _-]?BY|CC0/i.test(m.license);
   parentPort!.on('message', (job) => {
@@ -205,7 +210,16 @@ if (isMainThread) {
     const slug = slugify((num ? num + '-' : '') + title + (info.kit ? ' kit' : ''));
     const bin = gzipSync(encodePack({ title, author: m.author, theme, steps: m.steps, parts, geoms: kept.map((g, i) => (shared.has(parts[i].ref) && !m.inline.has(parts[i].ref + '.dat') ? null : g)), items: it, mats }), { level: 9 });
     fs.writeFileSync(path.join(OUT, 'models', slug + '.bin'), bin);
+    const fits: [string, Float32Array][] = [];
+    parts.forEach((p, i) => {
+      const own = m.inline.has(p.ref + '.dat');
+      const key = own ? `${slug}/${p.ref}` : p.ref;
+      if (sent.has(key) || (!own && !kept[i].fits?.length)) return;
+      sent.add(key);
+      fits.push([key, kept[i].fits!]);
+    });
     return {
+      fits,
       model: {
         slug, num, title, theme, year: info.year, kit: info.kit || undefined, absent: info.absent?.length ? info.absent : undefined, author: m.author.replace(/\s*\[.*/, ''), pieces: items.length,
         refs: parts.map((p) => p.ref), kinds: parts.length, steps: m.steps.length, bytes: bin.length,

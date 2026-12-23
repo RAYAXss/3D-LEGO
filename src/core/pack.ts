@@ -1,4 +1,5 @@
 // Format « pack » : en-tête JSON + tableaux binaires, le tout compressé en gzip.
+import { FIT_STRIDE } from './fit.ts';
 import type { PartGeom } from './ldraw.ts';
 
 export interface PartMeta {
@@ -136,4 +137,32 @@ export function decodePack(buf: Uint8Array): PackFile {
     items: columns(new Uint32Array(b.buffer, base + h.items, h.n * 3), 3, true),
     mats: columns(new Float32Array(b.buffer, base + h.mats, h.n * 12), 12, true),
   };
+}
+
+/** Zones d'emboîtement de toutes les pièces livrées. Clé : référence, ou « plan/référence » si la pièce est propre à un plan. */
+export type Fits = Map<string, Float32Array>;
+export function encodeFits(fits: Fits): Uint8Array {
+  const list = [...fits].sort((a, b) => (a[0] < b[0] ? -1 : 1));
+  const all = new Float32Array(list.reduce((n, [, f]) => n + f.length, 0));
+  let at = 0;
+  for (const [, f] of list) { all.set(f, at); at += f.length; }
+  const json = new TextEncoder().encode(JSON.stringify(list.map(([k, f]) => [k, f.length / FIT_STRIDE])));
+  const jl = Math.ceil(json.length / 4) * 4;
+  const out = new Uint8Array(4 + jl + all.byteLength).fill(32, 4, 4 + jl);
+  new DataView(out.buffer).setUint32(0, jl, true);
+  out.set(json, 4);
+  out.set(new Uint8Array(columns(all, FIT_STRIDE).buffer), 4 + jl);
+  return out;
+}
+export function decodeFits(buf: Uint8Array): Fits {
+  const b = buf.byteOffset % 4 ? buf.slice() : buf;
+  const jl = new DataView(b.buffer, b.byteOffset).getUint32(0, true);
+  const list: [string, number][] = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + jl)));
+  const all = columns(new Float32Array(b.buffer, b.byteOffset + 4 + jl, (b.byteLength - 4 - jl) / 4), FIT_STRIDE, true);
+  let at = 0;
+  return new Map(list.map(([k, n]) => [k, all.subarray(at, (at += n * FIT_STRIDE))]));
+}
+/** Rattache les zones aux géométries d'un plan. */
+export function attachFits(p: PackModel, slug: string, fits: Fits): PackModel {
+  return { ...p, geoms: p.geoms.map((g, i) => ({ ...g, fits: fits.get(`${slug}/${p.parts[i].ref}`) ?? fits.get(p.parts[i].ref) })) };
 }

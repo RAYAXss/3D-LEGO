@@ -2,6 +2,7 @@
 import type { PartGeom } from './ldraw.ts';
 import { bounds } from './ldraw.ts';
 import { brickSpec, makeBrick, type Mesh } from './brick.ts';
+import { applyFit } from './fit.ts';
 import { solidify } from './solidify.ts';
 
 export const LDU = 0.4;
@@ -17,11 +18,16 @@ export type Quality = 'parametrique' | 'tranchable' | 'a-verifier';
 export interface PrintPart {
   mesh: Mesh;
   quality: Quality;
+  /** Le jeu d'emboîtement est dans la géométrie. */
+  fitted: boolean;
   /** Encombrement sur le plateau (mm). */
   size: [number, number, number];
   grams: number;
   advice: string;
 }
+
+/** Tiges simples : debout, elles casseraient entre deux couches. */
+const ROD = /^(Technic Axle|Bar) +[\d.]+L?\b(?!.*(Stop|Stud|Handle|Ring|Pin|Clip|Hollow))/i;
 
 /** Conseils matière : tout n'est pas raisonnable en PLA. */
 export function materialAdvice(name: string): string {
@@ -30,7 +36,9 @@ export function materialAdvice(name: string): string {
   if (/Electric|Motor|Battery|Magnet|Pneumatic|Sound|Light Brick/i.test(name)) return 'Pièce fonctionnelle : prévoir l’original.';
   if (/Sticker|Cloth|Sail|Cape|Flag.*Cloth/i.test(name)) return 'Autocollant ou tissu : non imprimable.';
   if (/^Minifig/i.test(name)) return 'Petite pièce articulée : buse de 0,2 mm conseillée.';
-  if (/^Technic (Pin|Axle|Bush)|^Bar\b|Antenna|Lever/i.test(name)) return 'Pièce fine : imprimer couchée, 100 % de remplissage.';
+  if (ROD.test(name)) return 'Tige posée couchée pour ne pas casser entre deux couches : ajouter une bordure, 100 % de remplissage.';
+  if (/^Technic Pin/i.test(name)) return 'Goupille posée debout, sans support : ajouter une bordure, 100 % de remplissage. En PETG, elle résiste mieux.';
+  if (/^Technic (Axle|Bush)|^Bar\b|Antenna|Lever/i.test(name)) return 'Pièce fine : 100 % de remplissage.';
   if (/^Baseplate/i.test(name)) return 'Très fine et large : surveiller le décollement.';
   return '';
 }
@@ -55,7 +63,7 @@ const ORIENT: ((x: number, y: number, z: number) => [number, number, number])[] 
 const LAY_DOWN = /^(Technic (Pin|Axle|Bush|Beam|Connector|Cross|Angle|Link)|Bar\b|Antenna|Lever|Minifig|Wheel|Tyre|Chain|Hinge|Arm\b)/i;
 
 /** Choisit la face posée : le moins de surplomb, le plus de contact. Position d'origine à égalité. */
-function orient(m: Mesh, free: boolean): Mesh {
+function orient(m: Mesh, free: boolean, rod = false): Mesh {
   let best = 0, bestCost = Infinity;
   const p = m.pos;
   const b0 = bounds(p);
@@ -68,6 +76,7 @@ function orient(m: Mesh, free: boolean): Mesh {
       zmin = Math.min(zmin, z);
       zmax = Math.max(zmax, z);
     }
+    if (rod && zmax - zmin > 0.6 * Math.max(...b0.max.map((v, i) => v - b0.min[i]))) continue;
     let over = 0, contact = 0;
     for (let i = 0; i < m.index.length; i += 3) {
       const [a, b, c] = [m.index[i], m.index[i + 1], m.index[i + 2]];
@@ -209,13 +218,46 @@ function trimSides(m: Mesh): Mesh {
   return m;
 }
 
+/**
+ * Écarte les parois intérieures (1,6 mm d'épaisseur) d'une pièce creuse posée sur des tenons,
+ * pour garder le même contact que les briques paramétriques : tenon 2,4 - jeu/2, paroi à 2,3 + jeu.
+ */
+function openWalls(m: Mesh, fit: number): boolean {
+  const { min, max } = bounds(m.pos);
+  const p = m.pos;
+  let found = false;
+  for (const a of [0, 1]) {
+    const s = (max[a] - min[a]) / 8;
+    if (s < 0.95 || Math.abs(s - Math.round(s)) > 0.01) continue;
+    for (const dir of [-1, 1]) {
+      const at = dir < 0 ? min[a] + 1.6 : max[a] - 1.6;
+      const hit = new Set<number>();
+      for (let i = 0; i < m.index.length; i += 3) {
+        const t = [m.index[i], m.index[i + 1], m.index[i + 2]];
+        if (t.some((v) => Math.abs(p[v * 3 + a] - at) > 0.012)) continue;
+        // La matière est du côté extérieur : la normale regarde vers le centre.
+        if (area2(p, t[0], t[1], t[2])[a] * dir < -1e-6) t.forEach((v) => hit.add(v));
+      }
+      for (const v of hit) p[v * 3 + a] += dir * (fit - 0.1);
+      found ||= hit.size > 0;
+    }
+  }
+  return found;
+}
+
 export function preparePart(name: string, geom: PartGeom, fit: number): PrintPart {
   const spec = brickSpec(name);
   const solid = spec ? null : solidify(fromLDraw(geom));
-  const { mesh, size } = settle(orient(solid ? trimSides(solid.mesh) : makeBrick(spec!, fit), LAY_DOWN.test(name)));
+  let fitted = !!spec;
+  if (solid) {
+    const walls = openWalls(solid.mesh, fit);
+    fitted = applyFit(solid.mesh.pos, geom.fits ?? new Float32Array(), fit) > 0 || walls;
+    trimSides(solid.mesh);
+  }
+  const { mesh, size } = settle(orient(solid ? solid.mesh : makeBrick(spec!, fit), LAY_DOWN.test(name), ROD.test(name)));
   const vol = volume(mesh);
   const quality: Quality = !solid ? 'parametrique' : openRatio(mesh) < 0.01 && solid.rough < 0.03 * vol ? 'tranchable' : 'a-verifier';
-  return { mesh, size, quality, grams: (vol / 1000) * PLA_DENSITY, advice: materialAdvice(name) };
+  return { mesh, size, quality, fitted, grams: (vol / 1000) * PLA_DENSITY, advice: materialAdvice(name) };
 }
 
 // ------------------------------------------------------------ mise en planches

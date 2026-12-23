@@ -439,7 +439,7 @@ function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => str
   const flagged = uniq.filter((j) => j.part.quality === 'a-verifier');
   const advice = new Map<string, string[]>();
   for (const j of uniq) if (j.part.advice) advice.set(j.part.advice, [...(advice.get(j.part.advice) ?? []), j.ref]);
-  const exact = jobs.filter((j) => j.part.quality === 'parametrique').reduce((s, j) => s + j.qty, 0);
+  const fitted = jobs.filter((j) => j.part.fitted).reduce((s, j) => s + j.qty, 0);
   const label = (i: number) => `${String(i + 1).padStart(2, '0')}-${slug(plates[i].group)}`;
   const ext = prefs.format;
   out.innerHTML = `
@@ -447,8 +447,8 @@ function showPlates(out: HTMLElement, jobs: Job[], title: string, csv: () => str
   <button class="btn" id="zip">Tout télécharger (ZIP)</button>
   <p class="note">Le ZIP contient les planches en ${ext.toUpperCase()}, chaque pièce en OBJ et la nomenclature.</p>
   <details><summary>Contrôle des pièces</summary><ul>
-    <li>${plural(exact, 'pièce')} régénérée${exact > 1 ? 's' : ''} aux cotes exactes avec ton jeu d’emboîtement.</li>
-    <li>${plural(n - exact, 'pièce')} issue${n - exact > 1 ? 's' : ''} de LDraw et refermée${n - exact > 1 ? 's' : ''} : le jeu ne s’y applique pas, règle-le avec la compensation X-Y du slicer.</li>
+    <li>Ton jeu d’emboîtement est appliqué à ${plural(fitted, 'pièce')} sur ${nf.format(n)} : tenons, tubes, trous, goupilles et axes.</li>
+    ${n > fitted ? `<li>${plural(n - fitted, 'pièce')} sans surface d’emboîtement reconnue, laissée${n - fitted > 1 ? 's' : ''} aux cotes d’origine.</li>` : ''}
     ${flagged.length ? `<li>À vérifier dans le slicer : ${flagged.map((j) => esc(j.ref)).join(', ')}.</li>` : ''}
     ${rejected.length ? `<li>Trop grandes pour ce plateau, exclues des planches : ${rejected.map((r) => esc(jobs[+r.key].ref)).join(', ')}.</li>` : ''}
     ${[...advice].map(([a, r]) => `<li>${esc(a)} <small>${r.map(esc).join(', ')}</small></li>`).join('')}
@@ -581,7 +581,7 @@ async function viewPart(ref: string) {
       $('#qual').textContent = { parametrique: 'Cotes exactes, étanche', tranchable: 'Refermé, prêt à trancher', 'a-verifier': 'Approximatif, à vérifier' }[p.quality];
     };
     calc();
-    $('#adv').textContent = p!.advice || (spec ? '' : 'Le jeu d’emboîtement ne s’applique qu’aux briques, plaques et tuiles rectangulaires. Ici, utilise la compensation X-Y du slicer.');
+    $('#adv').textContent = [p!.advice, p!.fitted ? '' : 'Aucune surface d’emboîtement reconnue : cette pièce garde ses cotes d’origine.'].filter(Boolean).join(' ');
     let timer = 0;
     wireBed(app, () => { clearTimeout(timer); timer = window.setTimeout(calc, 120); });
     $<HTMLButtonElement>('#obj').disabled = $<HTMLButtonElement>('#mf').disabled = false;
@@ -615,7 +615,10 @@ async function viewCalib() {
     <div class="two"><div>
       <p>Chaque imprimante et chaque bobine de PLA donne un ajustement un peu différent. Imprime ces six briques (environ ${Math.ceil(g)} g), puis essaie-les entre elles et sur une vraie brique. La longueur indique le jeu.</p>
       <table><thead><tr><th>Brique</th><th>Jeu</th><th></th></tr></thead><tbody>${parts.map((p) => `<tr><td>2 × ${p.w}</td><td>${p.fit.toFixed(2).replace('.', ',')} mm</td><td><button data-f="${p.fit}" aria-pressed="${prefs.fit === p.fit}">${prefs.fit === p.fit ? 'Jeu actuel' : 'Utiliser'}</button></td></tr>`).join('')}</tbody></table>
-      <button class="btn" id="dl">Télécharger la planche de calibrage (3MF)</button>
+      <button class="btn" id="dl">Télécharger la planche de briques (3MF)</button>
+      <h2>Pièces Technic</h2>
+      <p>Même principe avec une goupille, un axe et une poutre par jeu. Les six rangées vont du jeu le plus serré, devant, au plus large, au fond : décolle-les une par une pour ne pas les mélanger. La goupille et l’axe doivent entrer à la main et tenir seuls.</p>
+      <button class="btn ghost" id="dlt">Télécharger la planche Technic (3MF)</button>
     </div><div>
       <h2>Réglages de départ pour Bambu Studio</h2>
       <ul>
@@ -623,7 +626,7 @@ async function viewCalib() {
         <li>4 parois, remplissage de 15 à 20 %.</li>
         <li>Pas de support pour les briques et les plaques, posées tenons en haut.</li>
         <li>Compensation du pied d’éléphant activée, sinon la première couche bloque l’emboîtement.</li>
-        <li>Compensation X-Y à 0 pour cette planche : le jeu est déjà dans la géométrie.</li>
+        <li>Compensation X-Y à 0, ici comme pour les plans : le jeu est déjà dans la géométrie.</li>
       </ul>
       <p class="note">Ces valeurs sont un point de départ. Seul l’essai sur ton imprimante fait foi.</p>
     </div></div></section>`;
@@ -637,6 +640,21 @@ async function viewCalib() {
   app.querySelector('#dl')!.addEventListener('click', () => {
     const at = parts.map((p, i) => ({ x: 90, y: 34 + i * 22, p }));
     save('calibrage-jeu.3mf', to3MF(at.map(({ x, y, p }) => ({ id: `jeu-${p.fit}`, name: `2x${p.w} jeu ${p.fit} mm`, color: '#d6301c', mesh: p.mesh, at: [{ x, y, rot: false }] })), 'Calibrage du jeu'));
+  });
+  const dlt = app.querySelector<HTMLButtonElement>('#dlt')!;
+  dlt.addEventListener('click', async () => {
+    dlt.disabled = true;
+    try {
+      const rows = await loadParts();
+      const set = await Promise.all([['60483', 40], ['3673', 72], ['4519', 104]].map(async ([ref, x]) => {
+        const row = rows.find((r) => r[0] === ref)!;
+        return { ref, x: x as number, name: row[1], geom: await loadPartGeom(row) };
+      }));
+      save('calibrage-technic.3mf', to3MF(FITS.flatMap((fit, i) => set.map((s) => ({ id: `${s.ref}-${fit}`, name: `${s.ref} jeu ${fit} mm`, color: '#d6301c', mesh: preparePart(s.name, s.geom, fit).mesh, at: [{ x: s.x, y: 40 + i * 18, rot: false }] }))), 'Calibrage Technic'));
+    } catch {
+      toast('Les pièces Technic n’ont pas pu être chargées.');
+    }
+    dlt.disabled = false;
   });
 }
 

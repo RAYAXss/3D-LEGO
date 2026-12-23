@@ -1,6 +1,8 @@
 // Parseur LDraw isomorphe (navigateur + Node) : aplatit une pièce en triangles + arêtes,
 // et un modèle MPD en une liste ordonnée d'instances (étapes de montage).
 
+import { FitFinder, isAxle } from './fit.ts';
+
 /** Matrice affine LDraw : x y z a b c d e f g h i */
 export type Mat = number[];
 export const IDENTITY: Mat = [0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1];
@@ -32,6 +34,8 @@ export interface PartGeom {
   groups: { color: number; start: number; count: number }[];
   /** Paires d'indices pour les arêtes visibles. */
   edges: Uint32Array;
+  /** Surfaces d'emboîtement (voir fit.ts). */
+  fits?: Float32Array;
 }
 
 export function flattenPart(name: string, src: Source, missing?: Set<string>): PartGeom {
@@ -39,6 +43,8 @@ export function flattenPart(name: string, src: Source, missing?: Set<string>): P
   const map = new Map<string, number>();
   const tris = new Map<number, number[]>();
   const edges: number[] = [];
+  const finder = new FitFinder();
+  let axle: number[] | null = null;
 
   const vid = (m: Mat, x: number, y: number, z: number) => {
     const X = m[3] * x + m[4] * y + m[5] * z + m[0];
@@ -54,12 +60,16 @@ export function flattenPart(name: string, src: Source, missing?: Set<string>): P
     return i;
   };
 
-  const walk = (file: string, m: Mat, color: number, inverted: boolean, depth: number) => {
+  const walk = (file: string, m: Mat, color: number, inverted: boolean, depth: number, stud: '' | '3' | '4' = '') => {
     const text = src(file);
     if (text == null || depth > 24) {
       missing?.add(file);
       return;
     }
+    finder.cylinder(file, m, inverted, stud);
+    const cross = !axle && isAxle(file);
+    if (cross) axle = [];
+    stud ||= (/(?:^|\/)stud([34])[a-z]*(?:-|\.)/.exec(file)?.[1] ?? '') as typeof stud;
     let ccw = true;
     let invertNext = false;
     const flip = inverted !== det(m) < 0;
@@ -81,7 +91,7 @@ export function flattenPart(name: string, src: Source, missing?: Set<string>): P
       if (c === 16 || Number.isNaN(c)) c = color;
       if (type === '1') {
         const child = normName(t.slice(14).join(' '));
-        walk(child, mul(m, t.slice(2, 14).map(Number)), c, inverted !== invertNext, depth + 1);
+        walk(child, mul(m, t.slice(2, 14).map(Number)), c, inverted !== invertNext, depth + 1, stud);
         invertNext = false;
         continue;
       }
@@ -96,10 +106,16 @@ export function flattenPart(name: string, src: Source, missing?: Set<string>): P
       let arr = tris.get(c);
       if (!arr) tris.set(c, (arr = []));
       const push = (a: number, b: number, d: number) => {
-        if (a !== b && b !== d && a !== d) arr!.push(a, b, d);
+        if (a === b || b === d || a === d) return;
+        arr!.push(a, b, d);
+        if (axle) for (const i of [a, b, d]) axle.push(verts[i * 3], verts[i * 3 + 1], verts[i * 3 + 2]);
       };
       push(p[0], p[1], p[2]);
       if (n === 4) push(p[0], p[2], p[3]);
+    }
+    if (cross) {
+      finder.axle(m, axle!);
+      axle = null;
     }
   };
   walk(normName(name), IDENTITY, 16, false, 0);
@@ -111,7 +127,7 @@ export function flattenPart(name: string, src: Source, missing?: Set<string>): P
     for (const v of tris.get(color)!) index.push(v);
     return { color, start, count: index.length - start };
   });
-  return { pos: new Float32Array(verts), index: new Uint32Array(index), groups, edges: new Uint32Array(edges) };
+  return { pos: new Float32Array(verts), index: new Uint32Array(index), groups, edges: new Uint32Array(edges), fits: finder.result() };
 }
 
 export function bounds(pos: ArrayLike<number>) {

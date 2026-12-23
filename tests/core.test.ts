@@ -7,7 +7,9 @@ import { flattenPart, parseModel, bounds } from '../src/core/ldraw.ts';
 import { brickSpec, makeBrick } from '../src/core/brick.ts';
 import { openRatio, packPlates, preparePart, volume, BEDS } from '../src/core/print.ts';
 import { to3MF, toOBJ } from '../src/core/export.ts';
-import { commonGeoms, decodePack, encodePack, resolvePack } from '../src/core/pack.ts';
+import { FIT, FIT_STRIDE, growth } from '../src/core/fit.ts';
+import { solidify } from '../src/core/solidify.ts';
+import { attachFits, commonGeoms, decodeFits, decodePack, encodeFits, encodePack, resolvePack } from '../src/core/pack.ts';
 
 /** Chaque arête doit être partagée par exactement deux triangles de sens opposés. */
 function manifold(index: Uint32Array) {
@@ -98,6 +100,7 @@ test('données livrées : le pack du destroyer se relit et se prépare', () => {
   const again = resolvePack(decodePack(encodePack(pack)), common);
   assert.deepEqual(again.mats, pack.mats);
   assert.deepEqual(again.items, pack.items);
+  assert.ok(attachFits(pack, '', decodeFits(gunzipSync(fs.readFileSync(new URL('../public/data/fits.bin', import.meta.url))))).geoms.some((x) => x.fits?.length));
   const g = pack.geoms[5], h = again.geoms[5];
   assert.deepEqual(h.index, g.index);
   g.pos.forEach((v, i) => assert.ok(Math.abs(v - h.pos[i]) < 0.02));
@@ -118,4 +121,28 @@ test('données livrées : chaque plan listé existe et toutes ses géométries s
     assert.ok(p.mats.every(Number.isFinite), m.slug);
     assert.ok(fs.existsSync(new URL(`thumbs/${m.slug}.webp`, root)), `vignette ${m.slug}`);
   }
+});
+
+test('jeu réglable : seules les surfaces d’emboîtement bougent, de la valeur prévue', () => {
+  const read = (f: string) => gunzipSync(fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url)));
+  const fits = decodeFits(read('fits.bin'));
+  assert.deepEqual(decodeFits(encodeFits(fits)), fits);
+  const common = commonGeoms(decodePack(read('common.bin')));
+  const get = (ref: string) => ({ ...common.get(ref)!, fits: fits.get(ref)! });
+  const kinds = (ref: string) => { const f = get(ref).fits, k: number[] = []; for (let i = 0; i < f.length; i += FIT_STRIDE) k.push(f[i]); return new Set(k); };
+  assert.deepEqual(kinds('4519'), new Set([FIT.axle]));
+  assert.ok(kinds('3713').has(FIT.axleHole) && !kinds('3713').has(FIT.axle));
+  assert.deepEqual(kinds('3039'), new Set([FIT.hole, FIT.solid, FIT.tube]));
+  // Axe : couché, sa section de 4,8 mm perd le jeu entier (la moitié de chaque côté), pas sa longueur.
+  const [a0, a2] = [0, 0.2].map((fit) => preparePart('Technic Axle  3', get('4519'), fit).size);
+  assert.ok(a0[0] > 23 && Math.abs(a0[2] - 4.8) < 0.01, `axe posé debout : ${a0}`);
+  assert.ok(Math.abs(a0[2] - a2[2] - 0.2) < 0.005 && Math.abs(a0[0] - a2[0]) < 0.005, `${a0} ${a2}`);
+  // Pente : même volume extérieur, tenons plus fins et creux plus larges, donc moins de matière.
+  const s0 = preparePart('Slope Brick 45 2 x 2', get('3039'), 0), s2 = preparePart('Slope Brick 45 2 x 2', get('3039'), 0.2);
+  s0.size.forEach((v, i) => assert.ok(Math.abs(v - s2.size[i]) < 0.005));
+  assert.ok(s2.grams < s0.grams && s0.fitted);
+  assert.ok(Math.abs(growth(FIT.tube, 0.1) - (4 * Math.SQRT2 - 5.6 - 0.1)) < 1e-9);
+  // La topologie reste celle du maillage refermé.
+  assert.deepEqual(s0.mesh.index, s2.mesh.index);
+  assert.equal(solidify(s2.mesh).open, 0);
 });

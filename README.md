@@ -18,17 +18,17 @@ npm test
 - **Pièces** : 25 414 références, recherche par nom, numéro ou taille en tenons.
 - **Impression** : par modèle entier ou sous-ensemble, tri par couleur, plateaux A1 mini, A1/P1/X1 et H2D ;
   export 3MF, OBJ par pièce et nomenclature CSV.
-- **Calibrage** : six briques à jeu croissant pour régler l'emboîtement.
+- **Calibrage** : six briques à jeu croissant, et une planche Technic (goupille, axe, poutre), pour régler l'emboîtement.
 
 ## D'où viennent les géométries
 
 | Type | Traitement | Jeu réglable |
 | --- | --- | --- |
 | Briques, plaques, tuiles rectangulaires | régénérées par `src/core/brick.ts`, étanches | oui |
-| Autres pièces | maillage LDraw refermé par `src/core/solidify.ts` | non, compensation X-Y du slicer |
+| Autres pièces | maillage LDraw refermé par `src/core/solidify.ts` | oui, sur les tenons, tubes, trous, goupilles, tiges et axes reconnus par `src/core/fit.ts` |
 
 `node scripts/audit.ts` mesure la proportion de pièces tranchables (98,5 % des 681 000 pièces livrées ;
-252 références sur 7 091 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
+253 références sur 7 091 restent signalées « à vérifier »). Un contrôle géométrique ne remplace
 pas un essai : imprimer la planche de calibrage avant une grande série.
 
 ## Régénérer les données

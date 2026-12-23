@@ -1,7 +1,7 @@
 import { gunzipSync } from 'fflate';
 import type { LColor, PartGeom } from './core/ldraw.ts';
 import { flattenPart, normName, parseModel, refOf, bounds } from './core/ldraw.ts';
-import { commonGeoms, decodePack, resolvePack, type PackModel, type PartMeta } from './core/pack.ts';
+import { attachFits, commonGeoms, decodeFits, decodePack, resolvePack, type PackModel, type PartMeta } from './core/pack.ts';
 
 export interface ModelInfo {
   slug: string; num: string; title: string; theme: string; author: string;
@@ -31,11 +31,12 @@ export const thumbUrl = (slug: string) => url(`thumbs/${slug}.webp`);
 const bin = async (p: string) => decodePack(gunzipSync(new Uint8Array(await (await get(p)).arrayBuffer())));
 /** Géométries partagées par beaucoup de plans : chargées une seule fois. */
 const loadCommon = once(async () => commonGeoms(await bin('common.bin')));
+const loadFits = once(async () => decodeFits(gunzipSync(new Uint8Array(await (await get('fits.bin')).arrayBuffer()))));
 const packs = new Map<string, Promise<PackModel>>();
 export function loadPack(slug: string): Promise<PackModel> {
   let p = packs.get(slug);
   if (!p) {
-    p = Promise.all([bin(`models/${slug}.bin`), loadCommon()]).then(([f, common]) => resolvePack(f, common));
+    p = Promise.all([bin(`models/${slug}.bin`), loadCommon(), loadFits()]).then(([f, common, fits]) => attachFits(resolvePack(f, common), slug, fits));
     p.catch(() => packs.delete(slug));
     if (packs.size > 3) packs.delete(packs.keys().next().value!);
     packs.set(slug, p);
