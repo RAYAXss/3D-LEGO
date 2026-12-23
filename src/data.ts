@@ -8,6 +8,8 @@ export interface ModelInfo {
   slug: string; num: string; title: string; theme: string; author: string;
   year: number; kit?: boolean; absent?: { ref: string; qty: number }[];
   missing?: number;
+  /** Voir scripts/enrich.ts : couleurs, pièces impossibles (hard) ou délicates (soft) en PLA, grammes de PLA imprimé. */
+  colors?: number; hard?: number; soft?: number; grams?: number;
   pieces: number; kinds: number; steps: number; bytes: number;
 }
 /** référence, nom, catégorie, largeur, hauteur, profondeur (LDU), plan contenant la géométrie */
@@ -110,7 +112,7 @@ export function loadPartGeom(row: PartRow): Promise<PartGeom> {
 /** Ouvre un fichier .mpd / .ldr de l'utilisateur. */
 export async function importModel(name: string, text: string, onTick: (n: number) => void): Promise<PackModel> {
   const m = parseModel(text, () => false);
-  if (!m.items.length) throw new Error('Aucune pièce trouvée : le fichier doit être au format LDraw (.mpd ou .ldr).');
+  if (!m.items.length) throw new Error('Aucune pièce trouvée : le fichier doit être au format LDraw (.mpd, .ldr) ou BrickLink Studio (.io).');
   const files = await closure([...new Set(m.items.map((i) => i.ref + '.dat'))], m.inline, onTick);
   joinHoses(m, (n) => files.get(n));
   for (const [n, t] of m.inline) files.set(n, t);
@@ -131,9 +133,10 @@ export async function importModel(name: string, text: string, onTick: (n: number
     geoms.push(g);
   }
   const items = m.items.filter((i) => keep.has(i.ref));
+  const absent = [...m.items.filter((i) => !keep.has(i.ref)).reduce((c, i) => c.set(i.ref, (c.get(i.ref) ?? 0) + 1), new Map<string, number>())].map(([ref, qty]) => ({ ref, qty }));
   if (!items.length) throw new Error('Aucune des pièces du fichier n’existe dans la bibliothèque.');
   return {
-    title: name.replace(/\.(mpd|ldr)$/i, ''), author: m.author, theme: '', steps: m.steps, parts, geoms,
+    title: name.replace(/\.(mpd|ldr|io)$/i, ''), author: m.author, theme: '', steps: m.steps, parts, geoms, absent: absent.length ? absent : undefined,
     items: Uint32Array.from(items.flatMap((i) => [keep.get(i.ref)!, i.color, i.step])),
     mats: Float32Array.from(items.flatMap((i) => i.m)),
   };

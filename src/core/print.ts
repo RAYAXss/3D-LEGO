@@ -8,11 +8,42 @@ import { solidify } from './solidify.ts';
 export const LDU = 0.4;
 export const PLA_DENSITY = 1.24; // g/cm³
 
+/** Imprimantes Bambu Lab : plateau utile et préréglage système 0,12 mm dont hérite le nôtre. */
 export const BEDS = [
-  { id: 'a1mini', name: 'A1 mini', w: 180, d: 180, h: 180 },
-  { id: '256', name: 'A1, P1P, P1S, X1C', w: 256, d: 256, h: 250 },
-  { id: 'h2d', name: 'H2D (une buse)', w: 325, d: 320, h: 320 },
+  { id: 'a1m', name: 'A1 mini', w: 180, d: 180, h: 180, base: '0.12mm Fine @BBL A1M', printers: ['Bambu Lab A1 mini 0.4 nozzle'] },
+  { id: 'a1', name: 'A1', w: 256, d: 256, h: 256, base: '0.12mm Fine @BBL A1', printers: ['Bambu Lab A1 0.4 nozzle'] },
+  { id: 'p1p', name: 'P1P', w: 256, d: 256, h: 250, base: '0.12mm Fine @BBL P1P', printers: ['Bambu Lab P1P 0.4 nozzle'] },
+  { id: 'x1c', name: 'P1S, X1, X1C, X1E', w: 256, d: 256, h: 250, base: '0.12mm Fine @BBL X1C', printers: ['Bambu Lab X1 Carbon 0.4 nozzle', 'Bambu Lab X1 0.4 nozzle', 'Bambu Lab P1S 0.4 nozzle', 'Bambu Lab X1E 0.4 nozzle'] },
+  { id: 'h2d', name: 'H2D (une buse)', w: 325, d: 320, h: 320, base: '0.12mm Fine @BBL H2D', printers: ['Bambu Lab H2D 0.4 nozzle'] },
 ];
+export type Bed = (typeof BEDS)[number];
+
+/** Réglages de départ pour des briques en PLA, buse de 0,4 mm. Le jeu d'emboîtement est déjà dans la géométrie. */
+export const SETTINGS = [
+  ['Hauteur de couche', '0,12 mm'],
+  ['Parois', '4'],
+  ['Couches pleines dessus / dessous', '5 / 4'],
+  ['Remplissage', '15 %'],
+  ['Supports', 'Aucun'],
+  ['Compensation du pied d’éléphant', '0,1 mm'],
+  ['Compensation X-Y, contours et trous', '0'],
+  ['Couture', 'À l’arrière'],
+];
+const PRESET = {
+  layer_height: '0.12', wall_loops: '4', top_shell_layers: '5', bottom_shell_layers: '4', sparse_infill_density: '15%', enable_support: '0',
+  elefant_foot_compensation: '0.1', xy_contour_compensation: '0', xy_hole_compensation: '0', seam_position: 'back',
+};
+
+/** Préréglage « process » à importer dans Bambu Studio (Fichier > Importer > Importer des configurations). */
+export function slicerPreset(bed: Bed) {
+  const name = `BrickForge 0.12mm @${bed.id.toUpperCase()}`;
+  return JSON.stringify({
+    type: 'process', name, inherits: bed.base, from: 'User', instantiation: 'true', print_settings_id: name,
+    ...PRESET,
+    compatible_printers: bed.printers,
+    version: '2.0.0.0',
+  }, null, 4);
+}
 
 export type Quality = 'parametrique' | 'tranchable' | 'a-verifier';
 export interface PrintPart {
@@ -42,6 +73,37 @@ export function materialAdvice(name: string): string {
   if (/^Baseplate/i.test(name)) return 'Très fine et large : surveiller le décollement.';
   return '';
 }
+
+export type PlaFit = 'ok' | 'delicate' | 'non';
+/**
+ * Ce que donne la pièce en PLA : « non » si elle doit être souple ou fonctionnelle (pneu, tuyau, moteur, tissu),
+ * « delicate » si coupoles, cônes, sphères, roues, pièces fines ou articulées laissent souvent des défauts visibles ou une pièce fragile.
+ */
+export function plaFit(name: string, quality?: Quality): PlaFit {
+  if (/^(Tyre|Tire)|String|Hose|Flexible|Rubber|Chain Link|Electric|Motor|Battery|Magnet|Pneumatic|Sound|Light Brick|Sticker|Cloth|Sail|Cape/i.test(name)) return 'non';
+  if (quality === 'a-verifier' || ROD.test(name) || /^Minifig|^Technic (Pin|Axle|Bush)|^Bar|Antenna|Lever|Cone|Dish|Dome|Sphere|Ball|Wheel|Hub|Rim|Hinge|Clip|Plant|Flower|Leaf|Hair|Baseplate/i.test(name)) return 'delicate';
+  return 'ok';
+}
+
+/** Surface du maillage en mm². */
+export function area(m: Mesh): number {
+  let s = 0;
+  for (let i = 0; i < m.index.length; i += 3) {
+    const [x, y, z] = area2(m.pos, m.index[i], m.index[i + 1], m.index[i + 2]);
+    s += Math.hypot(x, y, z) / 2;
+  }
+  return s;
+}
+/**
+ * Masse imprimée avec les réglages conseillés (4 parois, 5/4 couches pleines, 15 % de remplissage) :
+ * une coque d'environ 1 mm en moyenne, pleine, puis 15 % du volume restant. Les briques, aux parois fines, restent presque pleines.
+ */
+export function printGrams(m: Mesh, vol = volume(m)): number {
+  const shell = Math.min(vol, area(m) * 1.0);
+  return ((shell + 0.15 * (vol - shell)) / 1000) * PLA_DENSITY;
+}
+/** Longueur de filament de 1,75 mm, en mètres. */
+export const filamentMeters = (g: number) => g / PLA_DENSITY / (Math.PI * 0.875 ** 2);
 
 const area2 = (p: ArrayLike<number>, a: number, b: number, c: number) => {
   const ux = p[b * 3] - p[a * 3], uy = p[b * 3 + 1] - p[a * 3 + 1], uz = p[b * 3 + 2] - p[a * 3 + 2];
@@ -257,7 +319,7 @@ export function preparePart(name: string, geom: PartGeom, fit: number): PrintPar
   const { mesh, size } = settle(orient(solid ? solid.mesh : makeBrick(spec!, fit), LAY_DOWN.test(name), ROD.test(name)));
   const vol = volume(mesh);
   const quality: Quality = !solid ? 'parametrique' : openRatio(mesh) < 0.01 && solid.rough < 0.03 * vol ? 'tranchable' : 'a-verifier';
-  return { mesh, size, quality, fitted, grams: (vol / 1000) * PLA_DENSITY, advice: materialAdvice(name) };
+  return { mesh, size, quality, fitted, grams: printGrams(mesh, vol), advice: materialAdvice(name) };
 }
 
 // ------------------------------------------------------------ mise en planches
@@ -283,7 +345,11 @@ export interface Plate {
   items: Placement[];
 }
 
-/** Rangement par étagères, plus grands d'abord ; x/y = centre, origine au coin du plateau. */
+/**
+ * Rangement « MaxRects » : chaque pièce va dans le creux libre qui lui laisse le moins de marge,
+ * sur n'importe quel plateau déjà ouvert, tournée d'un quart de tour si elle y tient mieux.
+ * x/y = centre, origine au coin du plateau.
+ */
 export function packPlates(items: PlateItem[], bed: { w: number; d: number; h: number }, gap = 3, margin = 8) {
   const W = bed.w - margin * 2, D = bed.d - margin * 2;
   const plates: Plate[] = [];
@@ -293,36 +359,49 @@ export function packPlates(items: PlateItem[], bed: { w: number; d: number; h: n
     if (it.h > bed.h || Math.max(it.w, it.d) > Math.max(W, D) || Math.min(it.w, it.d) > Math.min(W, D)) rejected.push(it);
     else groups.set(it.group, [...(groups.get(it.group) ?? []), it]);
   }
+  // Le jeu entre pièces est compté dans chaque rectangle : le plateau utile grandit d'autant.
+  interface R { x: number; y: number; w: number; d: number }
+  const BW = W + gap, BD = D + gap;
   for (const [group, list] of groups) {
-    interface Shelf { y: number; d: number; x: number }
-    const open: { plate: Plate; shelves: Shelf[]; top: number }[] = [];
-    const flat = list.flatMap((it) => {
-      const turn = it.w > W;
-      const [w, d] = turn ? [it.d, it.w] : [it.w, it.d];
-      return Array.from({ length: it.qty }, () => ({ key: it.key, w, d, rot: turn }));
-    });
-    flat.sort((a, b) => b.d - a.d || b.w - a.w || (a.key < b.key ? -1 : 1));
+    const open: { plate: Plate; free: R[]; left: number }[] = [];
+    const flat = list.flatMap((it) => Array.from({ length: it.qty }, () => ({ key: it.key, w: it.w + gap, d: it.d + gap })));
+    flat.sort((a, b) => Math.max(b.w, b.d) - Math.max(a.w, a.d) || b.w * b.d - a.w * a.d || (a.key < b.key ? -1 : 1));
     for (const it of flat) {
-      let done = false;
+      let best: { o: (typeof open)[number]; r: R; rot: boolean; s: number; l: number } | null = null;
+      const area = it.w * it.d;
       for (const o of open) {
-        let s = o.shelves.find((s) => s.d >= it.d - 1e-6 && s.x + it.w <= W);
-        if (!s && o.top + it.d <= D) {
-          s = { y: o.top, d: it.d, x: 0 };
-          o.shelves.push(s);
-          o.top += it.d + gap;
-        }
-        if (s) {
-          o.plate.items.push({ key: it.key, rot: it.rot, w: it.w, d: it.d, x: margin + s.x + it.w / 2, y: margin + s.y + it.d / 2 });
-          s.x += it.w + gap;
-          done = true;
-          break;
-        }
+        if (o.left < area) continue;
+        for (const r of o.free)
+          for (const rot of [false, true]) {
+            const [w, d] = rot ? [it.d, it.w] : [it.w, it.d];
+            if (w > r.w + 1e-6 || d > r.d + 1e-6) continue;
+            const s = Math.min(r.w - w, r.d - d), l = Math.max(r.w - w, r.d - d);
+            if (!best || s < best.s - 1e-6 || (Math.abs(s - best.s) <= 1e-6 && l < best.l)) best = { o, r, rot, s, l };
+          }
       }
-      if (!done) {
-        const plate: Plate = { group, items: [{ key: it.key, rot: it.rot, w: it.w, d: it.d, x: margin + it.w / 2, y: margin + it.d / 2 }] };
-        plates.push(plate);
-        open.push({ plate, shelves: [{ y: 0, d: it.d, x: it.w + gap }], top: it.d + gap });
+      if (!best) {
+        const o = { plate: { group, items: [] }, free: [{ x: 0, y: 0, w: BW, d: BD }], left: BW * BD };
+        open.push(o);
+        plates.push(o.plate);
+        const rot = it.w > BW + 1e-6;
+        best = { o, r: o.free[0], rot, s: 0, l: 0 };
       }
+      const { o, r, rot } = best;
+      const [w, d] = rot ? [it.d, it.w] : [it.w, it.d];
+      const u: R = { x: r.x, y: r.y, w, d };
+      o.plate.items.push({ key: it.key, rot, w: w - gap, d: d - gap, x: margin + u.x + (w - gap) / 2, y: margin + u.y + (d - gap) / 2 });
+      o.left -= area;
+      // Découpe des creux touchés par la pièce, puis retrait des creux contenus dans un autre.
+      const next: R[] = [];
+      for (const f of o.free) {
+        if (u.x >= f.x + f.w || u.x + u.w <= f.x || u.y >= f.y + f.d || u.y + u.d <= f.y) { next.push(f); continue; }
+        if (u.x > f.x) next.push({ x: f.x, y: f.y, w: u.x - f.x, d: f.d });
+        if (u.x + u.w < f.x + f.w) next.push({ x: u.x + u.w, y: f.y, w: f.x + f.w - u.x - u.w, d: f.d });
+        if (u.y > f.y) next.push({ x: f.x, y: f.y, w: f.w, d: u.y - f.y });
+        if (u.y + u.d < f.y + f.d) next.push({ x: f.x, y: u.y + u.d, w: f.w, d: f.y + f.d - u.y - u.d });
+      }
+      const inside = (a: R, b: R) => a.x >= b.x - 1e-6 && a.y >= b.y - 1e-6 && a.x + a.w <= b.x + b.w + 1e-6 && a.y + a.d <= b.y + b.d + 1e-6;
+      o.free = next.filter((a, i) => !next.some((b, j) => j !== i && inside(a, b) && (!inside(b, a) || j < i)));
     }
   }
   return { plates, rejected };

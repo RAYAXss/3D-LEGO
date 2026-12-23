@@ -29,6 +29,8 @@ export interface PackFile {
 /** Pack complet : toutes les géométries sont résolues. */
 export interface PackModel extends PackFile {
   geoms: PartGeom[];
+  /** Fichier importé : pièces introuvables dans la bibliothèque, laissées de côté. */
+  absent?: { ref: string; qty: number }[];
 }
 
 /** Complète un pack avec les géométries du fichier commun. */

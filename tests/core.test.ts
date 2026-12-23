@@ -5,7 +5,7 @@ import { gunzipSync } from 'node:zlib';
 import { unzipSync, strFromU8 } from 'fflate';
 import { flattenPart, parseModel, bounds } from '../src/core/ldraw.ts';
 import { brickSpec, makeBrick } from '../src/core/brick.ts';
-import { openRatio, packPlates, preparePart, volume, BEDS } from '../src/core/print.ts';
+import { openRatio, packPlates, preparePart, slicerPreset, volume, BEDS } from '../src/core/print.ts';
 import { to3MF, toOBJ } from '../src/core/export.ts';
 import { FIT, FIT_STRIDE, growth } from '../src/core/fit.ts';
 import { isFlex, joinHoses } from '../src/core/hose.ts';
@@ -79,6 +79,27 @@ test('planches : rien ne se chevauche ni ne déborde, aucune pièce perdue', () 
       });
   }
   assert.equal(packPlates([{ key: 'x', group: 'a', w: 400, d: 10, h: 5, qty: 1 }], BEDS[1]).rejected.length, 1);
+});
+
+test('tout en une couleur : un seul groupe, pas plus de plateaux que par couleur', () => {
+  const items = Array.from({ length: 40 }, (_, i) => ({ key: 'k' + i, group: 'c' + (i % 6), w: 8 + ((i * 11) % 60), d: 8 + ((i * 7) % 30), h: 10, qty: 1 + (i % 12) }));
+  for (const bed of BEDS) {
+    const mono = packPlates(items.map((it) => ({ ...it, group: 'une' })), bed);
+    const color = packPlates(items, bed);
+    assert.deepEqual([...new Set(mono.plates.map((p) => p.group))], ['une']);
+    assert.ok(mono.plates.length <= color.plates.length);
+    assert.equal(mono.plates.reduce((n, p) => n + p.items.length, 0), items.reduce((n, i) => n + i.qty, 0));
+  }
+});
+
+test('préréglage Bambu Studio : hérite d’un préréglage système 0,12 mm', () => {
+  for (const bed of BEDS) {
+    const p = JSON.parse(slicerPreset(bed));
+    assert.equal(p.type, 'process');
+    assert.match(p.inherits, /^0\.12mm Fine @BBL /);
+    assert.equal(p.layer_height, '0.12');
+    assert.ok(p.compatible_printers.length);
+  }
 });
 
 test('exports 3MF et OBJ cohérents', () => {

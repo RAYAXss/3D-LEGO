@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-23T12:00:00Z",
+  "title": "Design System: BrickForge 3D",
+  "extensions": {
+    "colorMeta": {
+      "brick-red": { "role": "primary", "displayName": "Brick Red", "canonical": "light-dark(#d0000a, #ff6b5e)", "tonalRamp": ["#3b0d09", "#6a1710", "#9a2016", "#d0000a", "#e04a3d", "#ff6b5e", "#fbb3aa", "#fbe8e5"] },
+      "accent-ink": { "role": "primary", "displayName": "Accent Ink", "canonical": "light-dark(#fff, #1d0705)" },
+      "red-wash": { "role": "primary", "displayName": "Red Wash", "canonical": "light-dark(#fbe8e5, #3b1714)", "tonalRamp": ["#3b1714", "#5a231e", "#80352d", "#b05548", "#d98679", "#f0b8ae", "#f7d6d0", "#fbe8e5"] },
+      "brick-shell": { "role": "secondary", "displayName": "Brick Shell", "canonical": "#e3000b", "tonalRamp": ["#2e0906", "#55110c", "#801a12", "#e3000b", "#d2483c", "#e88479", "#f6cfca", "#fdf0ee"] },
+      "shell-ink": { "role": "secondary", "displayName": "Shell Ink", "canonical": "#fff" },
+      "shell-soft": { "role": "secondary", "displayName": "Shell Soft", "canonical": "#f6cfca" },
+      "signal-yellow": { "role": "secondary", "displayName": "Signal Yellow", "canonical": "#ffed00", "tonalRamp": ["#3d2f00", "#6b5300", "#a07c00", "#d4a600", "#ffed00", "#ffdd66", "#ffeaa3", "#fff7db"] },
+      "graphite-toast": { "role": "neutral", "displayName": "Graphite Toast", "canonical": "#16181b", "tonalRamp": ["#0b0d0f", "#16181b", "#2b2f34", "#3a3f45", "#575e67", "#9aa1a9", "#c3c8cd", "#e9ebee"] },
+      "cool-desk": { "role": "neutral", "displayName": "Cool Desk", "canonical": "light-dark(#f2f3f5, #111316)", "tonalRamp": ["#111316", "#2b3036", "#575e67", "#878e97", "#b2b8be", "#d6dade", "#e9ebee", "#f2f3f5"] },
+      "surface": { "role": "neutral", "displayName": "Surface", "canonical": "light-dark(#fff, #191c20)" },
+      "sunk": { "role": "neutral", "displayName": "Sunk Well", "canonical": "light-dark(#e9ebee, #15181b)" },
+      "plate": { "role": "neutral", "displayName": "Build Plate", "canonical": "light-dark(#e4e7ea, #c3c8cd)", "tonalRamp": ["#5d636a", "#7b828a", "#979ea5", "#b2b8be", "#c3c8cd", "#d6dade", "#e4e7ea", "#f1f3f5"] },
+      "plate-grid": { "role": "neutral", "displayName": "Plate Grid", "canonical": "light-dark(#d6dade, #b2b8be)" },
+      "ink": { "role": "neutral", "displayName": "Ink", "canonical": "light-dark(#15181b, #eceef1)" },
+      "soft-ink": { "role": "neutral", "displayName": "Soft Ink", "canonical": "light-dark(#575e67, #a3aab3)" },
+      "hairline": { "role": "neutral", "displayName": "Hairline", "canonical": "light-dark(#dcdfe3, #2b3036)" },
+      "ok-green": { "role": "tertiary", "displayName": "OK Green", "canonical": "light-dark(#1d7a45, #5fd08f)", "tonalRamp": ["#0a2e1a", "#124d2c", "#1d7a45", "#2f9a5d", "#5fd08f", "#93e0b3", "#c4efd5", "#e8f8ee"] },
+      "amber-flag": { "role": "tertiary", "displayName": "Amber Flag", "canonical": "light-dark(#9a5b00, #f0b45a)", "tonalRamp": ["#3d2400", "#6b3f00", "#9a5b00", "#c47a12", "#f0b45a", "#f5cb8a", "#f9e0b9", "#fcf1df"] }
+    },
+    "typographyMeta": {
+      "display": { "displayName": "Display", "purpose": "The page's single H1: plans search heading, parts page title." },
+      "headline": { "displayName": "Headline", "purpose": "Section heads such as the starter row and calibration columns." },
+      "title": { "displayName": "Title", "purpose": "Card names, tabs, buttons, rail items." },
+      "body": { "displayName": "Body", "purpose": "Running text with tabular numerals; lede at 16px, 60ch." },
+      "label": { "displayName": "Label", "purpose": "Sentence-case legends and field labels in soft ink; PLA chip 12px 700; parts tags 11px 700." },
+      "step-number": { "displayName": "Step Number", "purpose": "Giant step counter on the build stage." }
+    },
+    "shadows": [
+      { "name": "lift", "value": "0 1px 2px #0000000f, 0 6px 18px -8px #00000029", "purpose": "Hovered card, selected segment, transport deck, stage callout." },
+      { "name": "popover", "value": "0 18px 40px -16px #0000004d", "purpose": "Search suggestions dropdown." },
+      { "name": "toast", "value": "0 12px 30px -10px #0006", "purpose": "Graphite toast." },
+      { "name": "plate-edge", "value": "inset 0 0 0 1px #0000000d", "purpose": "Faint rim on every plate tile." },
+      { "name": "chip", "value": "0 1px 2px #0000001f", "purpose": "PLA pill resting on a plate." },
+      { "name": "focus-halo", "value": "0 0 0 3px var(--accent-soft)", "purpose": "Hero search focus." },
+      { "name": "nav-active", "value": "inset 0 -3px #ffed00", "purpose": "Active section underline on the red shell." }
+    ],
+    "motion": [
+      { "name": "state", "value": ".15s", "purpose": "Colour, filter and background changes on hover." },
+      { "name": "turntable-swap", "value": "opacity .25s ease-out", "purpose": "Still image to live turntable crossfade on card hover." },
+      { "name": "thumb-in", "value": "opacity .35s ease-out", "purpose": "Plate render fade-in once loaded." },
+      { "name": "plate-wait", "value": "1.4s ease-in-out infinite alternate, brightness .94", "purpose": "Unloaded plate pulse." },
+      { "name": "reduced-motion", "value": "transitions and animations off; turntable disabled", "purpose": "prefers-reduced-motion: reduce." }
+    ],
+    "breakpoints": [
+      { "name": "starter-4", "value": "1280px" },
+      { "name": "stack", "value": "900px" },
+      { "name": "phone", "value": "560px" }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "The one red action per panel.",
+      "html": "<button class=\"ds-btn\">Préparer les plateaux</button>",
+      "css": ".ds-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:42px;padding:8px 18px;border:0;border-radius:8px;background:var(--accent,#d0000a);color:var(--accent-ink,#fff);font:600 15px/1.2 'Rethink Sans Variable',system-ui,sans-serif;cursor:pointer;transition:filter .15s}.ds-btn:hover{filter:brightness(1.08)}.ds-btn:focus-visible{outline:2px solid var(--accent,#d0000a);outline-offset:2px}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "Secondary actions and downloads.",
+      "html": "<button class=\"ds-btn-ghost\">Télécharger la nomenclature (CSV)</button>",
+      "css": ".ds-btn-ghost{display:inline-flex;align-items:center;min-height:42px;padding:8px 18px;border:0;border-radius:8px;background:var(--surface,#fff);color:var(--ink,#15181b);box-shadow:inset 0 0 0 1px var(--line,#dcdfe3);font:600 15px/1.2 'Rethink Sans Variable',system-ui,sans-serif;cursor:pointer;transition:box-shadow .15s}.ds-btn-ghost:hover{box-shadow:inset 0 0 0 1px var(--soft,#575e67)}.ds-btn-ghost:focus-visible{outline:2px solid var(--accent,#d0000a);outline-offset:2px}"
+    },
+    {
+      "name": "Hero Search",
+      "kind": "input",
+      "refersTo": "search-combo",
+      "description": "Find a model by name; the plans page's main entry.",
+      "html": "<div class=\"ds-combo\"><svg viewBox=\"0 0 24 24\"><circle cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"M20 20l-4-4\"/></svg><input type=\"search\" placeholder=\"Faucon Millenium, tour Eiffel, 10030…\"></div>",
+      "css": ".ds-combo{position:relative;max-width:720px}.ds-combo svg{position:absolute;left:16px;top:50%;width:22px;translate:0 -50%;fill:none;stroke:var(--soft,#575e67);stroke-width:2;stroke-linecap:round}.ds-combo input{width:100%;min-height:56px;padding:12px 16px 12px 50px;font:18px 'Rethink Sans Variable',system-ui,sans-serif;border:1px solid var(--grid,#d6dade);border-radius:12px;background:var(--bg,#f2f3f5);color:var(--ink,#15181b)}.ds-combo input:hover{border-color:#a3a9b0}.ds-combo input:focus{outline:none;border-color:var(--accent,#d0000a);box-shadow:0 0 0 3px var(--accent-soft,#fbe8e5);background:var(--surface,#fff)}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "chip",
+      "refersTo": "segmented",
+      "description": "Size filter, PLA filter and plate colour mode.",
+      "html": "<div class=\"ds-seg\"><button aria-pressed=\"true\">Tous</button><button aria-pressed=\"false\">90 % et +</button><button aria-pressed=\"false\">100 %</button></div>",
+      "css": ".ds-seg{display:flex;padding:3px;gap:2px;background:var(--sunk,#e9ebee);border-radius:9px}.ds-seg button{flex:1 1 auto;min-height:34px;padding:4px 8px;border:0;border-radius:7px;background:none;color:var(--soft,#575e67);font:600 14px 'Rethink Sans Variable',system-ui,sans-serif;cursor:pointer;white-space:nowrap}.ds-seg button:hover{color:var(--ink,#15181b)}.ds-seg [aria-pressed=true]{background:var(--surface,#fff);color:var(--ink,#15181b);box-shadow:0 1px 2px #0000000f,0 6px 18px -8px #00000029}.ds-seg button:focus-visible{outline:2px solid var(--accent,#d0000a);outline-offset:2px}"
+    },
+    {
+      "name": "Top Bar",
+      "kind": "nav",
+      "refersTo": "top-bar",
+      "description": "Brick-red shell with yellow brand mark and three sections.",
+      "html": "<header class=\"ds-bar\"><a class=\"ds-brand\" href=\"#\"><svg viewBox=\"0 0 32 32\"><path d=\"M3 12h26v15H3zM7 7h7v5H7zM18 7h7v5h-7z\"/></svg>BrickForge 3D</a><nav><a href=\"#\" aria-current=\"page\">Plans</a><a href=\"#\">Pièces</a><a href=\"#\">Calibrage</a></nav></header>",
+      "css": ".ds-bar{display:flex;align-items:center;gap:32px;padding:0 24px;height:56px;background:#e3000b;color:#fff;font-family:'Rethink Sans Variable',system-ui,sans-serif}.ds-brand{display:flex;gap:10px;align-items:center;font-weight:700;font-size:16px;letter-spacing:-.01em;color:inherit;text-decoration:none}.ds-brand svg{width:24px;fill:#ffed00}.ds-bar nav{display:flex;height:100%;gap:4px}.ds-bar nav a{display:flex;align-items:center;padding:0 12px;text-decoration:none;font-weight:500;color:#f6cfca;transition:color .15s}.ds-bar nav a:hover{color:#fff}.ds-bar nav a[aria-current]{color:#fff;box-shadow:inset 0 -3px #ffed00}.ds-bar a:focus-visible{outline:2px solid #fff;outline-offset:-6px}"
+    },
+    {
+      "name": "Plate Card",
+      "kind": "card",
+      "refersTo": "plate-tile",
+      "description": "Frameless model card on a gridded build plate with its PLA chip; lifts on hover.",
+      "html": "<a class=\"ds-card\" href=\"#\"><div class=\"ds-plate\"><span class=\"ds-pla\">PLA 100 %</span></div><h3>Yellow Airplane</h3><p>34 pièces · 22 étapes<span>Nº 7808</span></p></a>",
+      "css": ".ds-card{display:block;width:224px;text-decoration:none;color:var(--ink,#15181b);border-radius:14px;padding:6px 6px 10px;font-family:'Rethink Sans Variable',system-ui,sans-serif;font-variant-numeric:tabular-nums;transition:background .15s}.ds-card:hover{background:var(--surface,#fff);box-shadow:0 1px 2px #0000000f,0 6px 18px -8px #00000029}.ds-card:focus-visible{outline:2px solid var(--accent,#d0000a);outline-offset:2px}.ds-plate{position:relative;aspect-ratio:4/3;border-radius:10px;background:linear-gradient(var(--grid,#d6dade) 1px,transparent 1px) 0 0/20px 20px,linear-gradient(90deg,var(--grid,#d6dade) 1px,transparent 1px) 0 0/20px 20px,var(--plate,#e4e7ea);box-shadow:inset 0 0 0 1px #0000000d}.ds-pla{position:absolute;top:8px;left:8px;display:inline-flex;align-items:center;gap:6px;padding:3px 8px 3px 7px;border-radius:999px;background:#fffffff0;color:#15181b;font-size:12px;font-weight:700;line-height:1.3;box-shadow:0 1px 2px #0000001f}.ds-pla::before{content:'';width:7px;height:7px;border-radius:50%;background:#1d7a45}.ds-card h3{font-size:15px;font-weight:600;margin:10px 2px 3px;letter-spacing:-.005em}.ds-card p{margin:0 2px;color:var(--soft,#575e67);font-size:13px;line-height:1.4}.ds-card p span{display:block;font-size:12px}"
+    },
+    {
+      "name": "PLA Chip",
+      "kind": "chip",
+      "refersTo": "pla-chip",
+      "description": "Printable share in PLA: green at 100 %, amber from 90 %, red below. Pinned to light values because it rests on the pale plate.",
+      "html": "<div class=\"ds-pla-row\"><span class=\"ds-pla\">PLA 100 %</span><span class=\"ds-pla good\">PLA 94 %</span><span class=\"ds-pla low\">PLA 71 %</span></div>",
+      "css": ".ds-pla-row{display:flex;gap:10px;padding:16px;background:#e4e7ea;border-radius:10px;font-family:'Rethink Sans Variable',system-ui,sans-serif;font-variant-numeric:tabular-nums}.ds-pla{display:inline-flex;align-items:center;gap:6px;padding:3px 8px 3px 7px;border-radius:999px;background:#fffffff0;color:#15181b;font-size:12px;font-weight:700;line-height:1.3;box-shadow:0 1px 2px #0000001f}.ds-pla::before{content:'';width:7px;height:7px;border-radius:50%;background:#1d7a45}.ds-pla.good::before{background:#c27800}.ds-pla.low::before{background:#d0000a}"
+    },
+    {
+      "name": "Parts Tags",
+      "kind": "chip",
+      "refersTo": "tag-delicate",
+      "description": "Inline print-fit tags after a part name in the parts list.",
+      "html": "<p class=\"ds-part\">Dome 2 x 2 <em class=\"ds-tag delicate\">Délicate en PLA</em></p><p class=\"ds-part\">Technic Axle 3 <em class=\"ds-tag non\">Pas en PLA</em></p>",
+      "css": ".ds-part{margin:6px 0;font:14px/1.3 'Rethink Sans Variable',system-ui,sans-serif;color:var(--ink,#15181b)}.ds-tag{display:inline-block;margin-left:6px;padding:0 6px;border-radius:4px;font-size:11px;font-style:normal;font-weight:700;vertical-align:1px}.ds-tag.delicate{background:light-dark(#fdf1dc,#3a2a0c);color:var(--mid,#9a5b00)}.ds-tag.non{background:var(--accent-soft,#fbe8e5);color:var(--accent,#d0000a)}"
+    },
+    {
+      "name": "Theme Filter Row",
+      "kind": "nav",
+      "refersTo": "theme-filter-selected",
+      "description": "Filter rail theme list with counts.",
+      "html": "<ul class=\"ds-themes\"><li><button aria-pressed=\"true\">Tous les thèmes<span>1338</span></button></li><li><button aria-pressed=\"false\">Town<span>256</span></button></li></ul>",
+      "css": ".ds-themes{list-style:none;margin:0;padding:0;display:grid;gap:1px;width:252px}.ds-themes button{display:flex;width:100%;justify-content:space-between;min-height:32px;padding:4px 10px;border:0;border-radius:7px;background:none;color:var(--ink,#15181b);font:14px 'Rethink Sans Variable',system-ui,sans-serif;font-variant-numeric:tabular-nums;cursor:pointer}.ds-themes span{color:var(--soft,#575e67);font-size:13px}.ds-themes button:hover{background:var(--sunk,#e9ebee)}.ds-themes button:focus-visible{outline:2px solid var(--accent,#d0000a);outline-offset:2px}.ds-themes [aria-pressed=true]{background:var(--accent-soft,#fbe8e5);color:var(--accent,#d0000a);font-weight:600}.ds-themes [aria-pressed=true] span{color:inherit}"
+    },
+    {
+      "name": "Transport Deck",
+      "kind": "custom",
+      "refersTo": "transport-deck",
+      "description": "Floating build controls on the 3D stage.",
+      "html": "<div class=\"ds-deck\"><button class=\"ds-round\" aria-label=\"Lecture\"><svg viewBox=\"0 0 24 24\"><path d=\"M8 5l11 7-11 7z\"/></svg></button><input type=\"range\" value=\"30\"><select><option>x1</option></select></div>",
+      "css": ".ds-deck{display:flex;align-items:center;gap:6px;width:520px;padding:6px 10px 6px 6px;background:var(--surface,#fff);border:1px solid var(--line,#dcdfe3);border-radius:12px;box-shadow:0 1px 2px #0000000f,0 6px 18px -8px #00000029}.ds-round{flex:none;width:42px;height:42px;border:0;border-radius:50%;background:var(--accent,#d0000a);color:var(--accent-ink,#fff);display:grid;place-items:center;cursor:pointer;transition:filter .15s}.ds-round:hover{filter:brightness(1.08)}.ds-round svg{width:22px;fill:currentColor}.ds-round:focus-visible{outline:2px solid var(--accent,#d0000a);outline-offset:2px}.ds-deck input{flex:1;accent-color:var(--accent,#d0000a)}.ds-deck select{min-height:36px;border:0;border-radius:8px;background:var(--sunk,#e9ebee);padding:4px 10px;font:14px 'Rethink Sans Variable',system-ui,sans-serif}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Print-Shop Catalogue",
+    "overview": "BrickForge is a workshop counter dressed in brick red. A red shell runs across the top, marked by one yellow brand block and a yellow underline on the current section; below it, a calm cool-neutral work surface, where every model sits on its own pale build plate with a faint printer grid. Inside the work surface the interface speaks through one red accent; the models, in their real LDraw colours, carry everything else. Density is compact and catalogue-like: names first, counts in tabular numerals beneath, a filter rail beside a fluid grid.\n\nThe world is found by name. The search field is the most prominent object on the plans page, and every card answers with the same facts: name, pieces and steps, set number, and a small PLA chip saying how much of the model prints cleanly. Models are photographed from the front. Motion is earned by attention: a model's plate turns into a live turntable on hover, and the build workspace animates step by step. Everything else stays still.\n\nThe red lives in the shell and the actions, not across the page: no hero banner, no tinted panels, no generic card wall of shadowed boxes.",
+    "keyCharacteristics": [
+      "Brick-red top bar (56px) with white ink and a yellow brand mark, over a cool neutral desk; light and dark schemes via `light-dark()`.",
+      "One red accent inside the work surface for selection, focus and primary actions; models carry all other colour.",
+      "Pale build-plate tiles with a 1px grid (20px on thumbnails, 32px on the 3D stage), pale in both schemes, models shown from the front.",
+      "A white PLA pill pinned top-left on each plate: coloured dot plus \"PLA nn %\".",
+      "Rethink Sans throughout, tabular numerals on by default, bold tight headings.",
+      "Flat at rest; a soft two-layer shadow appears only on hover, floating controls and selected segments.",
+      "Signature move: hover turntable, the card's plate swaps its still for a live spinning model."
+    ],
+    "rules": [
+      { "name": "The Models Carry the Colour Rule", "body": "Below the shell, the interface stays grey with one red accent. Saturated colour in the work surface comes from model renders, LDraw colour swatches and plate previews, never from decorative chrome.", "section": "colors" },
+      { "name": "The One Red Rule", "body": "Red marks selection, focus and the primary action, nothing decorative. One filled red button per panel; everything else is ghost or link. The shell is the only large red field.", "section": "colors" },
+      { "name": "The Yellow Stays Up Top Rule", "body": "Signal yellow appears only on the red shell: brand mark and active-section underline.", "section": "colors" },
+      { "name": "The Tabular Rule", "body": "`font-variant-numeric: tabular-nums` is set on the body and never turned off; every count, weight, percentage and dimension aligns.", "section": "typography" },
+      { "name": "The Sentence-Case Rule", "body": "Labels, legends and tags are sentence case. No uppercase tracked labels.", "section": "typography" },
+      { "name": "The Flat-At-Rest Rule", "body": "Cards have no shadow at rest; the lift appears on hover with a surface fill. Shadows mean \"floating\" or \"responding\", never decoration.", "section": "elevation" }
+    ],
+    "dos": [
+      "Do put every model on a pale gridded plate tile, shown from the front, in both schemes.",
+      "Do keep red for selection, focus and the one primary action per panel; the shell is the only large red field.",
+      "Do show counts and PLA percentages in tabular numerals with the soft-ink metadata line under the name.",
+      "Do use the Lift shadow only for hover, selection and floating controls.",
+      "Do keep the brick shell and the graphite toast constant across light and dark."
+    ],
+    "donts": [
+      "Don't spread red or yellow into the work surface: no red panels, tinted bands or yellow highlights below the shell; the models carry colour.",
+      "Don't add a hero banner or a shadowed card wall; cards are frameless until hovered.",
+      "Don't add uppercase tracked labels or kickers above headings.",
+      "Don't use green, amber or the PLA dot colours as brand accents; they are status only."
+    ]
+  }
+}

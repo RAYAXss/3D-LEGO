@@ -93,7 +93,11 @@ interface Batch {
   /** Instances de ce lot, dans l'ordre de montage. */
   ids: Uint32Array;
   meshes: THREE.InstancedMesh[];
+  alpha: number;
+  metal: number;
 }
+
+const UP = new THREE.Vector3(0, 1, 0);
 
 export class Stage {
   renderer: THREE.WebGLRenderer;
@@ -106,18 +110,21 @@ export class Stage {
   playing = false;
   /** Étapes par seconde. */
   speed = 2;
+  /** Rotation automatique autour du modèle, en radians par seconde (vignettes au survol). */
+  spin = 0;
   onTime?: () => void;
   onPick?: (instance: number | null) => void;
   private batches: Batch[] = [];
   private slot: { b: Batch; i: number }[] = [];
   private base: Float32Array = new Float32Array();
   private pack?: PackModel;
+  private colors?: Colors;
   private stepStart = new Uint32Array(1);
   private moving = new Set<number>();
   private center = new THREE.Vector3();
   private radius = 100;
   private hull: number[] = [];
-  private view = new THREE.Vector3(-0.75, 0.62, -1);
+  private view = new THREE.Vector3(-0.75, 0.62, 1);
   private explode = 0;
   private picked: { i: number; c: THREE.Color } | null = null;
   private dirty = true;
@@ -151,6 +158,12 @@ export class Stage {
         this.seek(this.time + dt * this.speed);
         if (this.time >= this.steps) this.playing = false;
         this.onTime?.();
+      }
+      if (this.spin) {
+        const t = this.controls.target, c = this.camera.position;
+        c.sub(t).applyAxisAngle(UP, this.spin * dt).add(t);
+        this.camera.lookAt(t);
+        this.dirty = true;
       }
       if (this.dirty) this.render();
     };
@@ -186,9 +199,10 @@ export class Stage {
   }
 
   show(pack: PackModel, colors: Colors, flat = false) {
-    this.view = flat ? new THREE.Vector3(-0.22, 1, -0.62) : new THREE.Vector3(-0.75, 0.62, -1);
+    this.view = flat ? new THREE.Vector3(-0.22, 1, 0.62) : new THREE.Vector3(-0.75, 0.62, 1);
     this.clear();
     this.pack = pack;
+    this.colors = colors;
     const n = pack.items.length / 3;
     this.slot = new Array(n);
     this.hull = [];
@@ -217,17 +231,18 @@ export class Stage {
       const std = (o: THREE.MeshStandardMaterialParameters) => new THREE.MeshStandardMaterial({
         side: THREE.DoubleSide, roughness: metal ? 0.38 : 0.5, metalness: metal ? 0.35 : 0, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, ...o,
       });
-      const b: Batch = { ids: Uint32Array.from(ids), meshes: [] };
-      const add = (mesh: THREE.InstancedMesh, tint?: (c: LColor) => string) => {
+      const b: Batch = { ids: Uint32Array.from(ids), meshes: [], alpha, metal };
+      const add = (kind: string, mesh: THREE.InstancedMesh, tint?: (c: LColor) => string) => {
         mesh.frustumCulled = false;
+        mesh.userData.kind = kind;
         if (tint) ids.forEach((id, j) => mesh.setColorAt(j, col.set(tint(colorOf(colors, pack.items[id * 3 + 1])))));
         mesh.userData.batch = b;
         b.meshes.push(mesh);
         this.root.add(mesh);
       };
-      if (g.body) add(new THREE.InstancedMesh(g.body, std(alpha < 1 ? { transparent: true, opacity: Math.max(0.45, alpha), depthWrite: false } : {}), ids.length), (c) => c.hex);
-      if (g.fixed) add(new THREE.InstancedMesh(g.fixed, std({ vertexColors: true }), ids.length));
-      if (g.edges) add(new InstancedLines(g.edges, (lines.push(new THREE.LineBasicMaterial({ transparent: true })), lines.at(-1)!), ids.length), (c) => (/^#/.test(c.edge) ? c.edge : '#333333'));
+      if (g.body) add('body', new THREE.InstancedMesh(g.body, std(alpha < 1 ? { transparent: true, opacity: Math.max(0.45, alpha), depthWrite: false } : {}), ids.length), (c) => c.hex);
+      if (g.fixed) add('fixed', new THREE.InstancedMesh(g.fixed, std({ vertexColors: true }), ids.length));
+      if (g.edges) add('edge', new InstancedLines(g.edges, (lines.push(new THREE.LineBasicMaterial({ transparent: true })), lines.at(-1)!), ids.length), (c) => (/^#/.test(c.edge) ? c.edge : '#333333'));
       this.batches.push(b);
       const pb = new THREE.Box3().setFromArray(pack.geoms[part].pos);
       ids.forEach((id, i) => {
@@ -277,6 +292,19 @@ export class Stage {
     cam.updateProjectionMatrix();
     this.controls.target.copy(target);
     this.controls.update();
+    this.dirty = true;
+  }
+
+  /** Recule la caméra pour que le modèle reste entier quelle que soit sa rotation (voir `spin`). */
+  frameOrbit(k = 0.92) {
+    const cam = this.camera, t = this.controls.target;
+    const half = Math.min(cam.fov, (2 * Math.atan(Math.tan((cam.fov * Math.PI) / 360) * cam.aspect) * 180) / Math.PI) * (Math.PI / 360);
+    // Jamais plus près que le cadrage serré de frame() : la vue de départ reste celle de la vignette.
+    const d = Math.max(cam.position.distanceTo(t), (this.radius / Math.sin(half)) * k);
+    cam.position.sub(t).setLength(d).add(t);
+    cam.near = Math.max(1, d / 200);
+    cam.far = d * 12;
+    cam.updateProjectionMatrix();
     this.dirty = true;
   }
 
@@ -347,6 +375,42 @@ export class Stage {
     const hit = ray.intersectObjects(this.root.children.filter((c) => c.visible), false)[0];
     this.select(hit ? (hit.object.userData.batch as Batch).ids[hit.instanceId!] : null);
   }
+  /** Couleurs LEGO, ou rendu imprimé : PLA mat et opaque, tout dans la couleur `mono` si elle est donnée. */
+  setPrinted(printed: boolean, mono?: string) {
+    const pack = this.pack, colors = this.colors;
+    if (!pack || !colors) return;
+    const picked = this.picked?.i ?? null;
+    this.picked = null;
+    const one = printed ? mono : undefined;
+    const col = new THREE.Color();
+    const edge = one ? '#' + new THREE.Color(one).multiplyScalar(0.42).getHexString() : '';
+    for (const b of this.batches) for (const m of b.meshes) {
+      const c = (j: number) => colorOf(colors, pack.items[b.ids[j] * 3 + 1]);
+      const mat = m.material as THREE.MeshStandardMaterial;
+      if (m.userData.kind === 'edge') {
+        for (let j = 0; j < b.ids.length; j++) m.setColorAt(j, col.set(edge || (/^#/.test(c(j).edge) ? c(j).edge : '#333333')));
+        m.instanceColor!.needsUpdate = true;
+        continue;
+      }
+      if (m.userData.kind === 'body') {
+        for (let j = 0; j < b.ids.length; j++) m.setColorAt(j, col.set(one ?? c(j).hex));
+        m.instanceColor!.needsUpdate = true;
+        const glass = !printed && b.alpha < 1;
+        mat.transparent = glass;
+        mat.opacity = glass ? Math.max(0.45, b.alpha) : 1;
+        mat.depthWrite = !glass;
+      } else {
+        mat.vertexColors = !one;
+        mat.color.set(one ?? '#ffffff');
+      }
+      mat.metalness = !printed && b.metal ? 0.35 : 0;
+      mat.roughness = printed ? 0.68 : b.metal ? 0.38 : 0.5;
+      mat.needsUpdate = true;
+    }
+    if (picked !== null) this.select(picked);
+    this.dirty = true;
+  }
+
   select(id: number | null) {
     const paint = (i: number, c: THREE.Color) => {
       const { b, i: j } = this.slot[i];
