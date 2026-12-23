@@ -14,10 +14,16 @@ npm test
 
 - **Plans** : 1 422 modèles LDraw redistribuables (destroyer stellaire UCS 10030, Faucon Millenium 10179,
   mini Venator 30053…), étape par étape, vue éclatée, import de tout fichier `.mpd` ou `.ldr`.
-- **Kits** : 13 sets sans plan 3D libre (Venator 8039, 75367 et 75441, destroyer 75252…) : inventaire et planches, sans montage.
+  Recherche par nom ou numéro avec suggestions ; une sélection de petits modèles pour commencer ; au survol, le modèle tourne.
+  Accueil en blocs : chaque univers est une brique de couleur LEGO, chaque thème une tuile ; Elves, Friends, Fabuland et My First sont retirés. Navigation à la façon du site LEGO : thèmes regroupés et nommés comme aujourd’hui (Town et Legoland dans City…), une grille « Explorer par thème », et des univers transverses (Véhicules, Films, séries et jeux vidéo, Espace…). Taper le nom d’un thème ou d’un univers le propose en premier.
+  Les plans incomplets (une seule étape, kits, pièces absentes) sont masqués par défaut.
+  Chaque modèle affiche la part de pièces imprimables sans souci en PLA et le PLA nécessaire (`scripts/enrich.ts`) ;
+  une rangée « Créatures et personnages » ; les modèles pour tout-petits (Fabuland, My First) sont retirés du catalogue.
+- **Kits** : 13 sets sans plan 3D libre (Venator 8039, 75367 et 75441, destroyer 75252…) : inventaire et plateaux, sans montage.
 - **Pièces** : 25 414 références, recherche par nom, numéro ou taille en tenons.
-- **Impression** : par modèle entier ou sous-ensemble, tri par couleur, plateaux A1 mini, A1/P1/X1 et H2D ;
-  export 3MF, OBJ par pièce et nomenclature CSV.
+- **Impression** : par modèle entier ou sous-ensemble, tout en une couleur (par défaut) ou une couleur par plateau ;
+  plateaux A1 mini, A1, P1P, P1S/X1 et H2D remplis au plus juste ; export 3MF, OBJ par pièce, nomenclature CSV
+  et préréglage Bambu Studio (`.json`, hérite du réglage système « 0.12mm Fine »).
 - **Calibrage** : six briques à jeu croissant, et une planche Technic (goupille, axe, poutre), pour régler l'emboîtement.
 
 ## D'où viennent les géométries
@@ -34,7 +40,7 @@ pas un essai : imprimer la planche de calibrage avant une grande série.
 ## Régénérer les données
 
 ```bash
-npm run data                       # télécharge les sources dans vendor/ et recalcule public/data
+npm run data                       # télécharge les sources dans vendor/ et recalcule public/data (puis scripts/enrich.ts)
 npm run build && npm run thumbs    # vignettes (Playwright)
 ```
 

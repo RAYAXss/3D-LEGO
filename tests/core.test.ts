@@ -5,12 +5,16 @@ import { gunzipSync } from 'node:zlib';
 import { unzipSync, strFromU8 } from 'fflate';
 import { flattenPart, parseModel, bounds } from '../src/core/ldraw.ts';
 import { brickSpec, makeBrick } from '../src/core/brick.ts';
-import { openRatio, packPlates, preparePart, volume, BEDS } from '../src/core/print.ts';
+import { floatingIslands, openRatio, packPlates, preparePart, slicerPreset, volume, BEDS } from '../src/core/print.ts';
 import { to3MF, toOBJ } from '../src/core/export.ts';
 import { FIT, FIT_STRIDE, growth } from '../src/core/fit.ts';
 import { isFlex, joinHoses } from '../src/core/hose.ts';
 import { solidify } from '../src/core/solidify.ts';
 import { attachFits, commonGeoms, decodeFits, decodePack, encodeFits, encodePack, resolvePack } from '../src/core/pack.ts';
+import { initUnion } from '../src/core/union.ts';
+
+// Fusion des coques (Manifold), comme dans le site.
+await initUnion();
 
 /** Chaque arête doit être partagée par exactement deux triangles de sens opposés. */
 function manifold(index: Uint32Array) {
@@ -74,11 +78,36 @@ test('planches : rien ne se chevauche ni ne déborde, aucune pièce perdue', () 
     assert.equal(plates.reduce((n, p) => n + p.items.length, 0), items.reduce((n, i) => n + i.qty, 0));
     for (const { items: it } of plates)
       it.forEach((a, i) => {
-        assert.ok(a.x - a.w / 2 >= 7.99 && a.x + a.w / 2 <= bed.w - 7.99 && a.y - a.d / 2 >= 7.99 && a.y + a.d / 2 <= bed.d - 7.99);
+        const [ax0, ay0, ax1, ay1] = bed.area ?? [0, 0, bed.w, bed.d];
+        assert.ok(a.x - a.w / 2 >= ax0 + 7.99 && a.x + a.w / 2 <= ax1 - 7.99 && a.y - a.d / 2 >= ay0 + 7.99 && a.y + a.d / 2 <= ay1 - 7.99, bed.id);
+        // Zones interdites (coupe-filament des X1 et P1…) : 8 mm de distance au moins.
+        for (const [x0, y0, x1, y1] of bed.exclude ?? [])
+          assert.ok(a.x + a.w / 2 <= x0 - 7.99 || a.x - a.w / 2 >= x1 + 7.99 || a.y + a.d / 2 <= y0 - 7.99 || a.y - a.d / 2 >= y1 + 7.99, `${bed.id} zone interdite`);
         for (const b of it.slice(i + 1)) assert.ok(Math.abs(a.x - b.x) >= (a.w + b.w) / 2 || Math.abs(a.y - b.y) >= (a.d + b.d) / 2);
       });
   }
   assert.equal(packPlates([{ key: 'x', group: 'a', w: 400, d: 10, h: 5, qty: 1 }], BEDS[1]).rejected.length, 1);
+});
+
+test('tout en une couleur : un seul groupe, pas plus de plateaux que par couleur', () => {
+  const items = Array.from({ length: 40 }, (_, i) => ({ key: 'k' + i, group: 'c' + (i % 6), w: 8 + ((i * 11) % 60), d: 8 + ((i * 7) % 30), h: 10, qty: 1 + (i % 12) }));
+  for (const bed of BEDS) {
+    const mono = packPlates(items.map((it) => ({ ...it, group: 'une' })), bed);
+    const color = packPlates(items, bed);
+    assert.deepEqual([...new Set(mono.plates.map((p) => p.group))], ['une']);
+    assert.ok(mono.plates.length <= color.plates.length);
+    assert.equal(mono.plates.reduce((n, p) => n + p.items.length, 0), items.reduce((n, i) => n + i.qty, 0));
+  }
+});
+
+test('préréglage Bambu Studio : hérite d’un préréglage système 0,12 mm', () => {
+  for (const bed of BEDS) {
+    const p = JSON.parse(slicerPreset(bed));
+    assert.equal(p.type, 'process');
+    assert.match(p.inherits, /^0\.12mm Fine @BBL /);
+    assert.equal(p.layer_height, '0.12');
+    assert.ok(p.compatible_printers.length);
+  }
 });
 
 test('exports 3MF et OBJ cohérents', () => {
@@ -143,8 +172,8 @@ test('jeu réglable : seules les surfaces d’emboîtement bougent, de la valeur
   s0.size.forEach((v, i) => assert.ok(Math.abs(v - s2.size[i]) < 0.005));
   assert.ok(s2.grams < s0.grams && s0.fitted);
   assert.ok(Math.abs(growth(FIT.tube, 0.1) - (4 * Math.SQRT2 - 5.6 - 0.1)) < 1e-9);
-  // La topologie reste celle du maillage refermé.
-  assert.deepEqual(s0.mesh.index, s2.mesh.index);
+  // Les deux restent un seul volume fermé, quel que soit le jeu.
+  assert.ok(manifold(s0.mesh.index) && manifold(s2.mesh.index));
   assert.equal(solidify(s2.mesh).open, 0);
 });
 
@@ -174,4 +203,48 @@ test('tuyaux : les segments qui se touchent deviennent une seule pièce, sans bo
   assert.equal(Math.max(...m.items.map((i) => i.step)), m.steps.length - 1);
   const after = extent(m);
   [...before.min, ...before.max].forEach((v, i) => assert.ok(Math.abs(v - [...after.min, ...after.max][i]) < 1e-3));
+});
+
+test('plateaux : chaque pièce exportée reste dans le plateau, marge comprise, pour chaque imprimante', () => {
+  const read = (f: string) => gunzipSync(fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url)));
+  const common = commonGeoms(decodePack(read('common.bin')));
+  const fits = decodeFits(read('fits.bin'));
+  const parts = [['3001', 'Brick 2 x 4'], ['3937', 'Hinge 1 x 2 Base'], ['3039', 'Slope Brick 45 2 x 2'], ['4519', 'Technic Axle  3'], ['3034', 'Plate 2 x 8']]
+    .map(([ref, name]) => preparePart(name, { ...common.get(ref)!, fits: fits.get(ref) }, 0.1));
+  for (const bed of BEDS) {
+    const { plates } = packPlates(parts.map((p, i) => ({ key: String(i), group: 'g', w: p.size[0], d: p.size[1], h: p.size[2], qty: 40 })), bed, 3);
+    for (const plate of plates) {
+      const placed = parts.map((p, i) => ({ id: String(i), name: '', color: '#888888', mesh: p.mesh, at: plate.items.filter((it) => it.key === String(i)).map(({ x, y, rot }) => ({ x, y, rot })) })).filter((p) => p.at.length);
+      for (const text of [toOBJ(placed), strFromU8(unzipSync(to3MF(placed, 't'))['3D/3dmodel.model'])]) {
+        const pts: number[][] = [];
+        if (text.startsWith('#')) for (const l of text.split('\n')) { if (l.startsWith('v ')) pts.push(l.slice(2).split(' ').map(Number)); }
+        else {
+          // 3MF : on applique les transformations des éléments de construction aux sommets de chaque objet.
+          const objs = new Map<string, number[][]>();
+          for (const m of text.matchAll(/<object id="(\d+)"[\s\S]*?<\/object>/g)) objs.set(m[1], [...m[0].matchAll(/<vertex x="([^"]+)" y="([^"]+)" z="([^"]+)"/g)].map((v) => [+v[1], +v[2], +v[3]]));
+          for (const it of text.matchAll(/<item objectid="(\d+)" transform="([^"]+)"/g)) {
+            const t = it[2].split(' ').map(Number);
+            for (const [x, y, z] of objs.get(it[1])!) pts.push([x * t[0] + y * t[3] + z * t[6] + t[9], x * t[1] + y * t[4] + z * t[7] + t[10], z]);
+          }
+        }
+        const [ax0, ay0, ax1, ay1] = bed.area ?? [0, 0, bed.w, bed.d];
+        for (const [x, y, z] of pts) {
+          assert.ok(x >= ax0 + 7.9 && x <= ax1 - 7.9 && y >= ay0 + 7.9 && y <= ay1 - 7.9 && z >= -1e-6 && z <= bed.h, `${bed.id} : sommet hors plateau ${x} ${y} ${z}`);
+          for (const [x0, y0, x1, y1] of bed.exclude ?? []) assert.ok(x <= x0 - 7.9 || x >= x1 + 7.9 || y <= y0 - 7.9 || y >= y1 + 7.9, `${bed.id} : sommet à moins de 8 mm de la zone interdite ${x} ${y}`);
+        }
+      }
+    }
+  }
+});
+
+test('pièces préparées : un seul volume fermé, sans arête à quatre facettes, sans îlot flottant', () => {
+  const read = (f: string) => gunzipSync(fs.readFileSync(new URL(`../public/data/${f}`, import.meta.url)));
+  const common = commonGeoms(decodePack(read('common.bin')));
+  const fits = decodeFits(read('fits.bin'));
+  for (const [ref, name] of [['3937', 'Hinge 1 x 2 Base'], ['3938', 'Hinge 1 x 2 Top'], ['11211', 'Brick 1 x 2 with Two Studs on One Side'], ['3062b', 'Brick 1 x 1 Round with Hollow Stud'], ['11833', 'Plate 4 x 4 Round with 2 x 2 Round Hole']]) {
+    const p = preparePart(name, { ...common.get(ref)!, fits: fits.get(ref) }, 0.1);
+    assert.ok(manifold(p.mesh.index), `${ref} non-manifold`);
+    assert.deepEqual(floatingIslands(p.mesh), [], `${ref} îlots flottants`);
+    assert.equal(p.supports, false, ref);
+  }
 });

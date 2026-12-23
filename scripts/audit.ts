@@ -4,6 +4,10 @@ import fs from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { attachFits, commonGeoms, decodeFits, decodePack, resolvePack } from '../src/core/pack.ts';
 import { preparePart } from '../src/core/print.ts';
+import { initUnion } from '../src/core/union.ts';
+
+// Fusion des coques (Manifold), comme dans le site.
+await initUnion();
 const [part, total] = (process.argv[2] ?? '0/1').split('/').map(Number);
 const mine = (ref: string) => [...ref].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % total === part;
 const read = (f: string) => decodePack(gunzipSync(fs.readFileSync('public/data/' + f)));
