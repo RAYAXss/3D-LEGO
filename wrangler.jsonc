@@ -1,6 +1,0 @@
-{
-  // Site statique sur Cloudflare : seul le contenu de dist/ est servi.
-  "name": "3d-lego",
-  "compatibility_date": "2026-12-01",
-  "assets": { "directory": "./dist" }
-}
